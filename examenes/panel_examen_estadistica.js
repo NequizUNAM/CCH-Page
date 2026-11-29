@@ -13,7 +13,7 @@ document.body.insertAdjacentHTML('beforeend', '<div id="scr-admin" class="screen
    PANEL DEL ADMINISTRADOR
    ========================================================================== */
 const AD = { tab: 'resumen', par: '0', rows: [], cfg: null, q: '', pvP: 1, pvT: 'A', pvSeed: 20250101 };
-const ADTABS = [['resumen', 'bi-bar-chart-line-fill', 'Resumen'], ['met', 'bi-clipboard-data-fill', 'Métricas'], ['res', 'bi-table', 'Resultados'], ['alu', 'bi-person-lines-fill', 'Por alumno'], ['clv', 'bi-key-fill', 'Contraseñas'], ['prev', 'bi-eye-fill', 'Vista previa'], ['questions', 'bi-download', 'Exportar JSON']];
+const ADTABS = [['resumen', 'bi-bar-chart-line-fill', 'Resumen'], ['met', 'bi-clipboard-data-fill', 'Métricas'], ['res', 'bi-table', 'Resultados'], ['alu', 'bi-person-lines-fill', 'Por alumno'], ['clv', 'bi-key-fill', 'Contraseñas'], ['prev', 'bi-eye-fill', 'Vista previa'], ['questions', 'bi-download', 'Banco y Word']];
 async function openAdmin() {
   await EXAM_DATA_READY;
   show('admin');
@@ -197,22 +197,144 @@ function adPrev() {
   const secs = EXAMS[AD.pvP].secs, ex = buildExam(AD.pvP, AD.pvT, AD.pvSeed, effN(AD.cfg && AD.cfg['preguntas' + AD.pvP], availOf(AD.pvP))), { html } = questionsHTML(ex, secs, { p: 'pv', key: true });
   $('#ad-body').innerHTML = `<div class="nav-card mb-3"><div class="d-flex flex-wrap gap-2 align-items-center"><b class="me-2"><i class="bi bi-eye-fill me-1 text-primary"></i>Vista previa con respuestas</b>${[1, 2].map(p => `<button class="btn-chip ${AD.pvP === p ? 'on' : ''}" data-pvp="${p}">Parcial ${p}</button>`).join('')}${['A', 'B'].map(t => `<button class="btn-chip ${AD.pvT === t ? 'on' : ''}" style="--c:#0891b2" data-pvt="${t}">Tipo ${t}</button>`).join('')}<button class="btn btn-outline-secondary btn-sm rounded-pill fw-bold ms-auto" data-pvnew><i class="bi bi-shuffle me-1"></i>Otra muestra al azar</button></div><div class="small text-muted mt-2">Así lo ve un alumno (${ex.length} preguntas); la respuesta correcta aparece marcada. No se guarda nada.</div></div><div style="max-width:860px;margin:auto">${html}</div>`;
 }
+const WORD_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'sub', 'sup', 'br', 'p', 'span', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'svg', 'g', 'rect', 'line', 'path', 'circle', 'ellipse', 'polygon', 'polyline', 'text', 'tspan']);
+const WORD_ATTRS = new Set(['colspan', 'rowspan', 'scope', 'viewbox', 'width', 'height', 'role', 'aria-label', 'fill', 'stroke', 'stroke-width', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'points', 'd', 'transform', 'text-anchor', 'font-size', 'xmlns']);
+function wordRichText(value) {
+  const template = document.createElement('template');
+  template.innerHTML = String(value || '');
+  const write = node => {
+    if (node.nodeType === 3) return esc(node.nodeValue);
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    if (['script', 'style', 'iframe', 'object', 'embed'].includes(tag)) return '';
+    const children = Array.from(node.childNodes).map(write).join('');
+    if (!WORD_TAGS.has(tag)) return children;
+    const attrs = Array.from(node.attributes).filter(a => {
+      const name = a.name.toLowerCase(), value = a.value.trim();
+      if (!WORD_ATTRS.has(name)) return false;
+      if ((name === 'fill' || name === 'stroke') && !/^(?:#[\da-f]{3,8}|none|currentcolor|transparent|black|white|[a-z]+)$/i.test(value)) return false;
+      return name !== 'xmlns' || value === 'http://www.w3.org/2000/svg';
+    }).map(a => ` ${a.name}="${esc(a.value)}"`).join('');
+    return tag === 'br' ? '<br>' : `<${tag}${attrs}>${children}</${tag}>`;
+  };
+  return Array.from(template.content.childNodes).map(write).join('');
+}
+function bankVisualSuggestion(question) {
+  const text = String(question || '').replace(/<[^>]*>/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/tabla\s+de\s+verdad/.test(text)) return 'Tabla de verdad HTML (encabezados y una fila por combinación)';
+  if (/diagrama|histograma|poligono|dispersion|grafica|grafico|diagrama de caja/.test(text)) return 'SVG (diagrama o gráfica; confirma que haga falta)';
+  if (/tabla\s+de\s+(?:frecuencias|datos)|tabla\s+(?:con|siguiente)|datos\s+agrupados/.test(text)) return 'Tabla HTML (solo si se presentan datos)';
+  return 'Ninguno sugerido; agrega SVG/tabla solo si el reactivo lo necesita';
+}
+function bankWordPrompt() {
+  return `Usa el documento Word adjunto para generar una versión actualizada del banco completo de preguntas de Estadística. La sección «Preguntas para editar» es la fuente de contenido vigente; el «JSON original de referencia» solo sirve para conservar exactamente la estructura y los metadatos que no se editan.\n\nDevuelve el archivo completo banco_estadistica.json en un único bloque de código JSON válido y, después del bloque, una lista breve de rutas JSON y números de pregunta que cambiaste o agregaste. No agregues claves de nivel superior ni inventes campos. Conserva schemaVersion, materia, parciales, BANK1/BANK2 y SECS1/SECS2 como aparecen en el JSON de referencia.\n\nCada pregunta debe conservar exactamente esta forma: {\"bl\":\"nivel Bloom\",\"q\":\"enunciado HTML opcional\",\"ok\":\"respuesta correcta\",\"bad\":[\"distractor 1\",\"distractor 2\",\"distractor 3\"]}. Usa la ruta JSON impresa en el Word para ubicar cada reactivo y respeta el orden/número de sus arreglos. No conviertas el número ni la ruta técnica en una propiedad del objeto; son solo nomenclatura editorial. Mantén tres distractores distintos de la respuesta correcta. Conserva el HTML válido del enunciado y escapa correctamente comillas, saltos de línea y caracteres para que el resultado se pueda parsear como JSON.\n\nSigue el campo «Recurso visual»: si indica tabla, usa una tabla HTML con encabezados claros; para una tabla de verdad incluye las columnas de entrada y salida y todas las combinaciones necesarias, calculando las salidas desde la función indicada. Si indica SVG, integra un SVG autocontenido en q, con viewBox, role=\"img\" y aria-label descriptivo; no uses scripts, imágenes externas ni fuentes externas. No agregues diagramas o tablas si no aportan información. Mantén la respuesta correcta en ok y los distractores en bad.\n\nEl resultado debe poder reemplazar banco_estadistica.json directamente. No cambies preguntas fuera de las editadas en el Word. Si falta información o hay una contradicción en una respuesta, no la inventes: indícala en la lista posterior al bloque JSON.`;
+}
+function bankQuestionEntries(bank) {
+  const entries = [];
+  Object.entries(bank.parciales || {}).forEach(([partial, data]) => {
+    const bankKey = Object.keys(data).find(key => /^BANK/.test(key));
+    if (!bankKey) return;
+    const sectionsKey = Object.keys(data).find(key => /^SECS/.test(key));
+    const sectionNames = Object.fromEntries(((data[sectionsKey] || [])).map(section => [section.id, section.t]));
+    Object.entries(data[bankKey] || {}).forEach(([section, types]) => {
+      Object.entries(types || {}).forEach(([type, questions]) => {
+        (Array.isArray(questions) ? questions : []).forEach((question, index) => {
+          entries.push({
+            number: entries.length + 1,
+            partial,
+            section,
+            sectionName: sectionNames[section] || section,
+            type,
+            index,
+            path: `parciales.${partial}.${bankKey}.${section}.${type}[${index}]`,
+            question
+          });
+        });
+      });
+    });
+  });
+  return entries;
+}
+function bankWordHtml(bank, prompt) {
+  const entries = bankQuestionEntries(bank);
+  const questions = entries.map(item => {
+    const q = item.question || {};
+    const path = esc(item.path);
+    const bad = Array.isArray(q.bad) ? q.bad : [];
+    return `<article class="question"><h3>${item.number}. Parcial ${esc(item.partial)} · ${esc(item.sectionName)} · Tipo ${esc(item.type)}</h3>
+      <p><b>Nomenclatura / ruta JSON:</b> <code>${path}</code></p>
+      <p><b>Nivel Bloom:</b> ${esc(q.bl || '[indicar nivel]')}</p>
+      <p><b>Pregunta:</b><br>${wordRichText(q.q)}</p>
+      <p><b>Respuesta correcta (ok):</b><br>${wordRichText(q.ok)}</p>
+      <p><b>Respuestas incorrectas (bad):</b></p><ol>${bad.map(answer => `<li>${wordRichText(answer)}</li>`).join('') || '<li>[agregar distractor]</li>'}</ol>
+      <p class="resource"><b>Recurso visual sugerido:</b> ${esc(bankVisualSuggestion(q.q))}<br><b>Recurso final (editar):</b> [Ninguno / SVG / Tabla HTML / Tabla de verdad]</p></article>`;
+  }).join('');
+  const metadata = Object.entries(bank.parciales || {}).map(([partial, data]) => {
+    const sectionKey = Object.keys(data).find(key => /^SECS/.test(key));
+    return `<h3>Parcial ${esc(partial)} · ${esc(sectionKey || 'SECS')}</h3><pre>${esc(JSON.stringify(data[sectionKey] || [], null, 2))}</pre>`;
+  }).join('');
+  return `\ufeff<!DOCTYPE html><html><head><meta charset="utf-8"><title>Banco de preguntas de Estadística</title>
+    <style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#1f2937}h1{color:#0f766e}h2{color:#115e59;border-bottom:1px solid #99f6e4}h3{color:#134e4a}.question{page-break-inside:avoid;border-bottom:1px solid #cbd5e1;padding:8px 0}.resource{background:#f0fdfa;padding:8px}code,pre{font-family:Consolas,monospace;font-size:9pt}pre{white-space:pre-wrap;word-wrap:break-word;background:#f1f5f9;padding:10px}table{border-collapse:collapse}th,td{border:1px solid #64748b;padding:4px}</style>
+    </head><body><h1>Banco de preguntas de Estadística</h1>
+    <p>Documento editable para preparar cambios al banco. Incluye ${entries.length} reactivos enumerados. El número editorial y la ruta JSON identifican cada pregunta; no son campos nuevos del JSON.</p>
+    <h2>Formato estándar de cada pregunta</h2><p>Conserva el número y la ruta JSON. Edita por separado el nivel Bloom, el enunciado, la respuesta correcta y los tres distractores. En «Recurso final», elige Ninguno, SVG o Tabla HTML. Usa una tabla HTML con encabezados para datos; en una tabla de verdad, incluye todas las combinaciones de entradas y su salida. Reserva SVG para diagramas o gráficas que aporten información y añade una descripción accesible. El enunciado y su recurso visual van en q; la respuesta se mantiene en ok y bad.</p>
+    <h2>Preguntas para editar</h2>${questions}
+    <h2>Metadatos de secciones originales (referencia)</h2>${metadata}
+    <h2>Prompt para la IA</h2><pre>${esc(prompt)}</pre>
+    <h2>JSON original de referencia</h2><p>Referencia estructural. Edita el contenido de preguntas en la sección «Preguntas para editar»; no uses este bloque para sobrescribirlo.</p><pre>${esc(JSON.stringify(bank, null, 2))}</pre>
+    </body></html>`;
+}
+function downloadBankFile(name, contents, type) {
+  const url = URL.createObjectURL(new Blob([contents], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function adQuestions() {
   const materia = CFG.MATERIA === 'est' ? 'estadistica' : 'cibernetica';
+  const prompt = bankWordPrompt();
   $('#ad-body').innerHTML = `<div class="nav-card">
-    <h5 class="fw-bold"><i class="bi bi-download me-2 text-primary"></i>Exportar banco de preguntas</h5>
-    <p class="text-muted">Descarga el banco JSON completo de este examen (incluye ambos parciales). Edita el archivo en el código del proyecto y vuelve a publicarlo; el navegador no guarda cambios en Sheets.</p>
-    <button class="btn btn-primary rounded-pill fw-bold" type="button" data-export-bank><i class="bi bi-filetype-json me-1"></i>Descargar banco_${materia}.json</button>
+    <h5 class="fw-bold"><i class="bi bi-download me-2 text-primary"></i>Exportar y editar banco de preguntas</h5>
+    <p class="text-muted">Descarga el banco JSON actual o el Word editable con todas las preguntas enumeradas, sus respuestas y rutas exactas para actualizarlas. El Word incluye el prompt y el JSON original como referencia para la IA. Los cambios se aplican al código del proyecto; este panel no modifica el archivo publicado.</p>
+    <div class="d-flex flex-wrap gap-2 mb-4">
+      <button class="btn btn-primary rounded-pill fw-bold" type="button" data-export-word><i class="bi bi-file-earmark-word me-1"></i>Descargar preguntas_${materia}.doc</button>
+      <button class="btn btn-outline-primary rounded-pill fw-bold" type="button" data-export-bank><i class="bi bi-filetype-json me-1"></i>Descargar banco_${materia}.json</button>
+    </div>
+    <label class="form-label fw-bold" for="ad-ai-prompt">Prompt para copiar y usar junto con el Word</label>
+    <textarea id="ad-ai-prompt" class="form-control mb-2" rows="12" readonly>${esc(prompt)}</textarea>
+    <button class="btn btn-outline-secondary rounded-pill fw-bold" type="button" data-copy-ai-prompt><i class="bi bi-clipboard me-1"></i>Copiar prompt</button>
+    <p class="small text-muted mt-2 mb-0">En Word, conserva el número y la ruta JSON de cada reactivo. Marca «Recurso final» como Ninguno, SVG o Tabla HTML antes de enviarlo a la IA.</p>
   </div>`;
 }
-document.addEventListener('click', e => {
-  if (!e.target.closest('[data-export-bank]')) return;
-  if (!QUESTION_BANK_DATA) { toast('El banco local no está cargado.', 'bi-exclamation-triangle-fill'); return; }
-  const materia = CFG.MATERIA === 'est' ? 'estadistica' : 'cibernetica';
-  const blob = new Blob([JSON.stringify(QUESTION_BANK_DATA, null, 2)], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob), link = document.createElement('a');
-  link.href = url; link.download = `banco_${materia}.json`; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+document.addEventListener('click', async e => {
+  if (e.target.closest('[data-export-bank]')) {
+    if (!QUESTION_BANK_DATA) { toast('El banco local no está cargado.', 'bi-exclamation-triangle-fill'); return; }
+    const materia = CFG.MATERIA === 'est' ? 'estadistica' : 'cibernetica';
+    downloadBankFile(`banco_${materia}.json`, JSON.stringify(QUESTION_BANK_DATA, null, 2), 'application/json;charset=utf-8');
+    return;
+  }
+  if (e.target.closest('[data-export-word]')) {
+    if (!QUESTION_BANK_DATA) { toast('El banco local no está cargado.', 'bi-exclamation-triangle-fill'); return; }
+    const materia = CFG.MATERIA === 'est' ? 'estadistica' : 'cibernetica';
+    downloadBankFile(`preguntas_${materia}.doc`, bankWordHtml(QUESTION_BANK_DATA, bankWordPrompt()), 'application/msword;charset=utf-8');
+    return;
+  }
+  if (e.target.closest('[data-copy-ai-prompt]')) {
+    const input = $('#ad-ai-prompt');
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard API no disponible');
+      await navigator.clipboard.writeText(input.value);
+      toast('Prompt copiado. Pégalo junto con el Word en la IA.', 'bi-check-circle-fill');
+    } catch (error) {
+      input.focus();
+      input.select();
+      toast('No se pudo copiar automáticamente. El prompt quedó seleccionado; cópialo con Ctrl+C.', 'bi-exclamation-triangle-fill', 4500);
+    }
+  }
 });
 document.addEventListener('click', e => {
   const p = e.target.closest('[data-pvp]'); if (p) { AD.pvP = +p.dataset.pvp; adPrev(); }
