@@ -2,7 +2,7 @@
 
 Dashboard dedicado a reportes y listas CCH.
 
-Los bancos de preguntas de Cibernética y Estadística viven en `examenes/banco_cibernetica.json` y `examenes/banco_estadistica.json`; las copias del APK están en `apk/www/asistencias/examenes/`. El panel de cada examen ofrece **Exportar JSON** para descargar el banco completo. Edita el JSON en el código y publica los archivos web/APK actualizados. Al iniciar sesión, cada alumno guarda una copia versionada del banco en el almacenamiento local; Apps Script conserva solo autenticación, configuración, progreso y resultados, sin leer ni modificar preguntas.
+Los bancos de preguntas de Cibernética y Estadística viven en `examenes/banco_cibernetica.json` y `examenes/banco_estadistica.json`; sus copias empaquetadas están en `apk/www/asistencias/examenes/`. En el panel de Estadística, **Banco y Word** permite descargar el JSON o un Word editable con preguntas enumeradas, rutas de nomenclatura y un prompt para que una IA genere el JSON actualizado. El panel de Cibernética conserva la descarga JSON. Estos botones no escriben cambios en el repositorio: valida el JSON generado y actualiza la fuente web y su copia APK. Al iniciar sesión, cada alumno guarda una copia versionada del banco en el almacenamiento local; Apps Script conserva solo autenticación, configuración, progreso y resultados, sin leer ni modificar preguntas.
 
 ## Organización del repositorio
 
@@ -25,7 +25,29 @@ Se mantiene un solo README fuera de `apk/`: este documento reúne el mapa de amb
 - **Asistencias:** la página de GitHub Pages está en la raíz y el backend está en [`asistencias/apps-script/`](asistencias/apps-script/). Consulta la [guía de Asistencias](asistencias/docs/MIGRACION.md).
 - **Bitácoras:** la interfaz y backend están en [`bitacoras/`](bitacoras/); la ayuda del puntaje carga `protocolo-puntaje-cch-v2.json` desde esa misma ruta pública. Consulta la [guía de configuración](bitacoras/docs/CONFIGURACION.md), el [checklist](bitacoras/docs/checklist-bitacora-web.md), la [guía de AppSheet](bitacoras/docs/guia-configuracion-appsheet.md) y el [banco de comandos de Muse](bitacoras/integraciones/muse/banco-peticiones.md).
 
-La carpeta `apk/` no se sincroniza automáticamente con estas fuentes web. Para compilarla, usa `npm run android:apk` desde `apk/`; las instrucciones específicas siguen en su README.
+La carpeta `apk/` no se sincroniza automáticamente con estas fuentes web. Las reglas para mantener en paridad los bancos y paneles compartidos, y para preservar las adaptaciones de Android, están en «Homologación entre web y APK». Para compilarla, usa `npm run android:apk` desde `apk/`; las instrucciones específicas siguen en su README.
+
+### Homologación entre web y APK
+
+La raíz del repositorio es la fuente de los bancos y de los paneles de exámenes compartidos. `apk/www/asistencias/` es una copia empaquetada e independiente: Capacitor no copia los cambios desde la raíz automáticamente.
+
+| Recurso | Fuente web | Copia APK | Regla |
+| --- | --- | --- | --- |
+| Banco de Estadística y banco de Cibernética | `examenes/banco_estadistica.json`, `examenes/banco_cibernetica.json` | `apk/www/asistencias/examenes/banco_estadistica.json`, `apk/www/asistencias/examenes/banco_cibernetica.json` | Mantener idénticos y validar como JSON. |
+| Paneles de examen | `examenes/panel_examen_estadistica.js`, `examenes/panel_examen_cibernetica.js` | `apk/www/asistencias/examenes/panel_examen_estadistica.js`, `apk/www/asistencias/examenes/panel_examen_cibernetica.js` | Mantener idénticos; las funciones compartidas (incluida la exportación Word/JSON de Estadística) deben estar en ambas versiones. |
+| Páginas HTML de examen | `examenes/examenes_*.html` | `apk/www/asistencias/examenes/examenes_*.html` | No reemplazar en bloque: la versión APK tiene Safe Area, navegación Android, configuración de URL/API y adaptaciones móviles. Portar los cambios funcionales de forma selectiva. |
+| Configuración adicional del examen | No hay equivalente directo en la raíz | `apk/www/asistencias/examenes/estadistica.json`, `cibernetica.json` | Son recursos propios de la versión APK; conservarlos y actualizarlos cuando cambien sus secciones o parámetros. |
+| Dashboard y navegación | `index.html`, `script.js` | `apk/www/asistencias/index.html`, `script.js` | Mantener separados: la app Android tiene integración propia con el WebView y navegación móvil. |
+
+Para sincronizar los cuatro archivos compartidos desde PowerShell, ejecuta desde `apk/`:
+
+```powershell
+foreach ($file in @("banco_estadistica.json", "banco_cibernetica.json", "panel_examen_estadistica.js", "panel_examen_cibernetica.js")) {
+  Copy-Item "..\examenes\$file" "www\asistencias\examenes\$file"
+}
+```
+
+Al terminar, valida los dos JSON y compara los cuatro archivos. Para Estadística, tanto el banco como el panel deben coincidir entre web y APK para que la descarga del Word y del JSON estén disponibles en ambos. Las páginas HTML pueden tener diferencias móviles intencionales; no es requisito que sean idénticas.
 
 ### Instalar desde el navegador (PWA)
 

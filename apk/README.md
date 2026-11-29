@@ -12,6 +12,8 @@ Este proyecto convierte en una aplicación Android las dos páginas existentes:
 
 No reemplaza la interfaz web ni reescribe sus programas. Capacitor carga ambos proyectos dentro de Android; sus scripts, hojas y Apps Script siguen funcionando mediante HTTPS.
 
+`www/asistencias/` contiene adaptaciones Android y es una copia independiente: no la sobrescribas con el sitio raíz completo. Los bancos JSON y los paneles JavaScript de exámenes son recursos compartidos y deben conservarse idénticos a los de `..\examenes\`; las páginas HTML de exámenes, el Dashboard y los JSON de configuración adicionales mantienen diferencias propias de Android. Consulta «Sincronizar con la versión web» antes de copiar cambios.
+
 ## Qué contiene la carpeta
 
 ```text
@@ -166,20 +168,54 @@ Si ya tienes una llave publicada, usa siempre esa misma llave.
 
 ## 9. Actualizar el contenido web
 
-Después de modificar uno de los proyectos originales, ejecuta:
+Los cambios de la raíz no se reflejan automáticamente en el APK. Para sincronizar los bancos y paneles compartidos, abre PowerShell en `apk/` y ejecuta:
+
+```powershell
+foreach ($file in @("banco_estadistica.json", "banco_cibernetica.json", "panel_examen_estadistica.js", "panel_examen_cibernetica.js")) {
+  Copy-Item "..\examenes\$file" "www\asistencias\examenes\$file"
+}
+```
+
+En este conjunto, el banco de preguntas y el panel son la fuente compartida: si se actualiza una función del panel o un banco en la raíz, copia su contraparte APK. Así, **Banco y Word** de Estadística y las descargas JSON usan la misma versión en web y Android.
+
+No copies encima las páginas `examenes_*.html` completas. Sus copias APK incorporan cambios necesarios para Android: `viewport-fit`/Safe Area, URL de Apps Script desde el Dashboard, navegación de regreso y carga de `estadistica.json` o `cibernetica.json`. Conserva esas adaptaciones y porta selectivamente cualquier cambio funcional del HTML web. Los archivos `www/asistencias/examenes/estadistica.json` y `cibernetica.json` no tienen una copia directa en la raíz; son configuración local del APK.
+
+El Dashboard de `www/asistencias/` y sus scripts también tienen integración móvil propia. No reemplaces `www/asistencias/` por la carpeta web raíz. Para Bitácoras, copia selectivamente los archivos modificados desde `..\bitacoras\` a `www\bitacoras\` y conserva las adaptaciones Android de esa carpeta.
+
+### Verificar la paridad de archivos compartidos
+
+Desde PowerShell en `apk/`, compara los bancos y paneles después de copiarlos:
+
+```powershell
+foreach ($file in @("banco_estadistica.json", "banco_cibernetica.json", "panel_examen_estadistica.js", "panel_examen_cibernetica.js")) {
+  $web = (Get-FileHash "..\examenes\$file" -Algorithm SHA256).Hash
+  $mobile = (Get-FileHash "www\asistencias\examenes\$file" -Algorithm SHA256).Hash
+  if ($web -ne $mobile) { throw "Desincronizado: $file" }
+  Write-Output "OK: $file"
+}
+```
+
+Valida además que ambos bancos sean JSON válido:
+
+```powershell
+foreach ($file in @("banco_estadistica.json", "banco_cibernetica.json")) {
+  Get-Content "..\examenes\$file" -Raw | ConvertFrom-Json -ErrorAction Stop | Out-Null
+  Get-Content "www\asistencias\examenes\$file" -Raw | ConvertFrom-Json -ErrorAction Stop | Out-Null
+  Write-Output "JSON válido: $file"
+}
+```
+
+Después de sincronizar los archivos:
 
 ```powershell
 npm run android:sync
 ```
 
-Para cambiar archivos:
+Esto ejecuta el build de Vite y `cap sync android`. No copies manualmente carpetas dentro de `dist/`; es un resultado generado. Para generar el APK de prueba, ejecuta `npm run android:apk`.
 
-- Copia la versión nueva de Asistencias a `www/asistencias/`.
-- Copia la versión nueva de Bitácoras a `www/bitacoras/`.
-- Ejecuta `npm run build`.
-- Ejecuta `npx cap sync android`.
+### Sincronizar con la versión web
 
-No copies manualmente carpetas dentro de `dist/`; es un resultado generado.
+Los detalles de los pares equivalentes y de las diferencias Android están en la sección [Homologación entre web y APK](../README.md#homologacion-entre-web-y-apk) del README raíz.
 
 ## Permisos Android
 
