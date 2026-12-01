@@ -1318,6 +1318,7 @@ const App = {
     }
 
     ApiUrl.fromQuery();
+    if (ApiUrl.get()) ApiUrl.set(ApiUrl.get());
     // El panel del examen (en el marco) avisa si la sesión venció
     window.addEventListener("message", e => {
       if (e.origin !== location.origin || !e.data || e.data.cchExam !== "logout") return;
@@ -1459,12 +1460,38 @@ const App = {
   async loadExamLinks() {
     const box = $("exam-links");
     if (!box) return;
+    const status = $("exam-links-status");
+    const showStatus = (kind, message, retry = false) => {
+      if (!status) return;
+      const content = [h("span", { text: message })];
+      if (retry) content.push(h("button", {
+        class: "btn btn-sm btn-outline-danger ms-2",
+        type: "button",
+        onclick: () => App.loadExamLinks()
+      }, "Reintentar"));
+      status.replaceChildren(h("div", { class: `alert alert-${kind} py-2 small mb-0 d-flex flex-wrap align-items-center` }, ...content));
+      status.classList.remove("d-none");
+    };
     try {
       const r = await Api.call("examLinks");
+      if (r.installed === false) {
+        box.classList.add("d-none");
+        showStatus("warning", "El módulo de exámenes no está instalado en Apps Script. Actualiza la implementación del servidor.");
+        return;
+      }
+      if (!Array.isArray(r.exams)) throw new Error("La respuesta del servidor no contiene la lista de exámenes.");
       const open = new Set((r.exams || []).map(x => x.id));
       box.querySelectorAll("[data-exam]").forEach(el => el.classList.toggle("d-none", !open.has(el.dataset.exam)));
       box.classList.toggle("d-none", !open.size);
-    } catch (e) { box.classList.add("d-none"); }
+      if (status) {
+        status.classList.add("d-none");
+        status.replaceChildren();
+      }
+      if (!open.size) showStatus("secondary", "No hay exámenes abiertos en este momento.");
+    } catch (e) {
+      box.classList.add("d-none");
+      showStatus("danger", `No se pudieron consultar los exámenes: ${e.message}`, true);
+    }
   },
 
   /** Pide y prueba la URL en Android; en web usa CONFIG.API_URL si está definida. */

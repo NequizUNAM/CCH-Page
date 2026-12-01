@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
   <title>Examen Cibernética 1</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -14,7 +14,7 @@
     input, textarea { -webkit-user-select:text; user-select:text; }
     .screen { min-height:100vh; }
     /* ===== Pantallas de acceso ===== */
-    .gate { background:radial-gradient(1200px 600px at 10% -10%, #1e3a8a 0%, transparent 60%), radial-gradient(900px 500px at 100% 110%, #6d28d9 0%, transparent 55%), linear-gradient(160deg,#050b24,#0b1437 55%,#111c4a); display:flex; align-items:center; justify-content:center; padding:calc(1.2rem + env(safe-area-inset-top, 0px)) 1.2rem 1.2rem; position:relative; overflow:hidden; }
+    .gate { background:radial-gradient(1200px 600px at 10% -10%, #1e3a8a 0%, transparent 60%), radial-gradient(900px 500px at 100% 110%, #6d28d9 0%, transparent 55%), linear-gradient(160deg,#050b24,#0b1437 55%,#111c4a); display:flex; align-items:center; justify-content:center; padding:1.2rem; position:relative; overflow:hidden; }
     .gate::before { content:"01001010 11010 0110 1011 00101 1110 0101 10011 0100 1101 0010 1010 0110 1001 1100"; position:absolute; inset:0; font:700 1.1rem/2 'Courier New',monospace; color:rgba(34,211,238,.07); word-break:break-all; padding:1rem; pointer-events:none; letter-spacing:.3em; }
     .gate-card { position:relative; background:#fff; border-radius:22px; box-shadow:0 25px 60px rgba(0,0,0,.45); width:100%; max-width:480px; overflow:hidden; animation:rise .5s ease; }
     .gate-card.wide { max-width:760px; }
@@ -27,7 +27,7 @@
     .rule i { font-size:1.2rem; color:var(--vio); margin-top:.05rem; }
     .form-control:focus, .form-select:focus { border-color:var(--vio); box-shadow:0 0 0 .25rem rgba(124,58,237,.18); }
     /* ===== Barra del examen ===== */
-    .exam-bar { position:sticky; top:0; z-index:1030; background:linear-gradient(90deg,var(--navy),var(--navy2)); color:#fff; box-shadow:0 6px 20px rgba(0,0,0,.3); padding-top:env(safe-area-inset-top, 0px) !important; }
+    .exam-bar { position:sticky; top:0; z-index:1030; background:linear-gradient(90deg,var(--navy),var(--navy2)); color:#fff; box-shadow:0 6px 20px rgba(0,0,0,.3); }
     .exam-bar .inner { display:flex; align-items:center; gap:.8rem; padding:.55rem 0; flex-wrap:wrap; }
     .timer { font-family:'Courier New',monospace; font-weight:800; font-size:1.5rem; letter-spacing:.06em; background:rgba(255,255,255,.1); border:2px solid rgba(34,211,238,.5); padding:.1rem .8rem; border-radius:12px; display:inline-flex; align-items:center; gap:.45rem; min-width:9.2rem; justify-content:center; }
     .timer.warn { border-color:var(--warn); color:#fde68a; } .timer.low { border-color:var(--bad); color:#fecaca; animation:pulse 1s infinite; }
@@ -119,12 +119,6 @@
     .hbar { width:100%; background:linear-gradient(180deg,#16a34a,#0891b2); border-radius:8px 8px 0 0; min-height:2px; transition:height .5s; } .hbar.bad { background:linear-gradient(180deg,#f97316,#dc2626); }
     .hv { font-size:.75rem; font-weight:800; color:#334155; } .hl { font-size:.75rem; color:#64748b; margin-top:.2rem; }
     .admin-tabs .nav-link { border-radius:12px; background:#fff; color:#334155; font-weight:700; box-shadow:0 2px 8px rgba(15,23,42,.08); margin-right:.4rem; margin-bottom:.4rem; } .admin-tabs .nav-link.active { background:linear-gradient(90deg,#4338ca,#7c3aed); color:#fff; }
-    .modo-panel .exam-bar { padding-top:0 !important; }
-    @media (max-width:767.98px) {
-      .admin-tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:6px; scrollbar-width:none; }
-      .admin-tabs .nav-link { white-space:nowrap; font-size:.84rem; padding:.4rem .75rem; margin-bottom:0; }
-      .modo-panel main.container { padding:12px !important; }
-    }
     .btn-chip { border:2px solid var(--c,#4338ca); color:var(--c,#4338ca); background:#fff; font-weight:800; font-size:.86rem; padding:.28rem .9rem; border-radius:999px; transition:all .2s; } .btn-chip.on { background:var(--c,#4338ca); color:#fff; box-shadow:0 4px 12px rgba(0,0,0,.2); }
     .ad-tbl th { white-space:nowrap; font-size:.8rem; color:#475569; } .ad-tbl td { font-size:.88rem; }
     @media print { body { display:none !important; } }
@@ -229,7 +223,6 @@
     <div class="gate-body text-center">
       <p class="mb-2">Para presentar el examen entra desde el <b>navegador de una computadora o laptop</b> (Chrome, Edge, Firefox o Safari) con teclado y mouse o trackpad.</p>
       <p class="small text-muted mb-3">Si ya habías empezado, tus respuestas están guardadas: entra con tu mismo número de cuenta y nombre desde la computadora y continúas donde ibas.</p>
-      <a href="../index.html" class="btn btn-outline-secondary btn-sm w-100 mb-2"><i class="bi bi-chevron-left me-1"></i>Volver a Asistencias</a>
       <button class="btn btn-link btn-sm text-muted" type="button" id="btn-prof-movil"><i class="bi bi-person-badge me-1"></i>Acceso del profesor(a)</button>
     </div>
   </div>
@@ -249,9 +242,8 @@
         <button class="btn btn-outline-secondary" type="button" id="ver-clave" aria-label="Mostrar u ocultar"><i class="bi bi-eye"></i></button>
       </div>
       <div class="text-danger fw-bold small mb-2" id="clave-err" hidden></div>
-      <div class="alert alert-warning small py-2" id="clave-cfg" hidden><i class="bi bi-gear-fill me-1"></i>Falta configurar el servidor. Abre <a href="../index.html">Asistencias</a> para guardar la URL /exec.</div>
+      <div class="alert alert-warning small py-2" id="clave-cfg" hidden><i class="bi bi-gear-fill me-1"></i>Falta configurar el servidor. Abre <a href="./index.html">Asistencias</a> para guardar la URL /exec.</div>
       <button class="btn btn-lg w-100 text-white fw-bold" id="btn-entrar" style="background:linear-gradient(90deg,#4338ca,#7c3aed)" type="submit"><i class="bi bi-unlock-fill me-1"></i>Entrar</button>
-      <a href="../index.html" class="btn btn-outline-secondary btn-sm w-100 mt-2"><i class="bi bi-chevron-left me-1"></i>Volver a Asistencias</a>
       <div class="text-center text-muted small mt-3">La contraseña te la da tu profesor(a) en el salón. Cada examen tiene la suya.</div>
     </form>
   </div>
@@ -395,6 +387,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>
+let QUESTION_BANK_DATA = null, QUESTION_BANK_REVISIONS = {};
+const EXAM_DATA_READY = fetch('./banco_cibernetica.json')
+  .then(response => {
+    if (!response.ok) throw new Error('No se pudo cargar banco_cibernetica.json.');
+    return response.json();
+  })
+  .then(initializeQuestionBankData);
 /* ==========================================================================
    CONFIGURACIÓN (lo único que debes editar aquí)
    Las contraseñas del examen y la del administrador YA NO están en esta página:
@@ -403,9 +402,7 @@
 const TOTAL = () => (typeof EXAM !== 'undefined' && EXAM) ? EXAM.filter(q => !q.bonus).length : 0;   // la pregunta bonus no cuenta en el total
 const ENDPOINT_CCH = (() => {
   try {
-    const q = new URLSearchParams(location.search).get('api') || '';
-    const p = (window.parent !== window && window.parent.ApiUrl && typeof window.parent.ApiUrl.get === 'function') ? window.parent.ApiUrl.get() : '';
-    const url = (q || p || localStorage.getItem('cch.apiUrl') || '').trim();
+    const url = localStorage.getItem('cch.apiUrl') || '';
     return /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url) ? url : '';
   } catch (e) { return ''; }
 })();
@@ -452,27 +449,7 @@ const openQ = (sec, html, expect, rule, cmp = 'norm', bl) => ({ sec, kind: 'open
 /* ==========================================================================
    PARCIAL 1 · Precursores, circuitos básicos, conversiones y suma binaria
    ========================================================================== */
-let BANK = {}, SECS1 = [], SECS2 = [], BANK2 = {}, BANKJ = {}, NAMES = {}, PAIRS = {}, RANGE = {}, SUMBITS = {};
-let QUESTION_BANK_DATA = null, QUESTION_BANK_REVISIONS = {};
-const EXAM_DATA_READY = Promise.all([
-  fetch('./cibernetica.json').then(r => {
-    if (!r.ok) throw new Error('No se pudo cargar la configuración de Cibernética.');
-    return r.json();
-  }),
-  fetch('./banco_cibernetica.json').then(r => {
-    if (!r.ok) throw new Error('No se pudo cargar banco_cibernetica.json.');
-    return r.json();
-  })
-]).then(async ([d, bank]) => {
-  SECS1 = (d.secciones && d.secciones.parcial1) || [];
-  SECS2 = (d.secciones && d.secciones.parcial2) || [];
-  NAMES = (d.parametros && d.parametros.names) || {};
-  PAIRS = (d.parametros && d.parametros.pairs) || {};
-  RANGE = (d.parametros && d.parametros.range) || {};
-  SUMBITS = (d.parametros && d.parametros.sumbits) || {};
-  await initializeQuestionBankData(bank);
-}).catch(e => { console.error('Error cargando los archivos locales de Cibernética:', e); throw e; });
-/* Tipo C: combina, en un orden fijo, las preguntas de los bancos A y B (mismo tamaño que A) */
+let BANK = {};let SECS1 = [];let NAMES = {};let PAIRS = {};let RANGE = {};let SUMBITS = {};/* Tipo C: combina, en un orden fijo, las preguntas de los bancos A y B (mismo tamaño que A) */
 const mixAB = (a, b) => { const o = []; for (let i = 0; i < Math.max(a.length, b.length); i++) { if (i % 2 === 0 ? a[i] : b[i]) o.push(i % 2 === 0 ? a[i] : b[i]); else if (a[i] || b[i]) o.push(a[i] || b[i]); } return o.slice(0, a.length); };
 
 function buildU1(tipo, seed) {          // parte 1 del primer parcial: precursores, generaciones, conversiones y sumas binarias
@@ -508,7 +485,7 @@ function buildP1(tipo, seed) {
 /* ==========================================================================
    PARCIAL 2 · Compuertas lógicas, diagramas, tablas de verdad y mapas de Karnaugh
    ========================================================================== */
-const GT = {
+let SECS2 = [];let BANK2 = {};const GT = {
   and: { n: 'AND', f: (a, b) => a & b }, or: { n: 'OR', f: (a, b) => a | b }, nand: { n: 'NAND', f: (a, b) => 1 - (a & b) },
   nor: { n: 'NOR', f: (a, b) => 1 - (a | b) }, xor: { n: 'XOR', f: (a, b) => a ^ b }, xnor: { n: 'XNOR', f: (a, b) => 1 - (a ^ b) }, not: { n: 'NOT' }
 };
@@ -1494,18 +1471,12 @@ function procCheck(q, P, ans) {
    Oracle compró Sun en 2010). Símbolos de diagramas de flujo según la norma ANSI/ISO 5807.
    Los ejercicios numéricos se generan con la semilla y se calculan con la misma aritmética entera de Java.
    ========================================================================== */
-let SECS_J = [
-  { id: 'pro', t: 'El problema y la metodología de solución', d: 'Elige la respuesta correcta.', ic: 'bi-lightbulb-fill', c: '#7c3aed' },
-  { id: 'alg', t: 'Algoritmos, diagramas de flujo y pseudocódigo', d: 'Observa diagramas, bloques Scratch y pseudocódigo; responde según se indique.', ic: 'bi-diagram-2-fill', c: '#0891b2' },
-  { id: 'exp', t: 'Expresiones aritméticas y lógica', d: 'Evalúa expresiones y operadores siguiendo la jerarquía lógica.', ic: 'bi-calculator-fill', c: '#d97706' },
-  { id: 'cic', t: 'Scratch, vectores y estructuras repetitivas', d: 'Ciclos, contadores, acumuladores, banderas y acceso a listas.', ic: 'bi-arrow-repeat', c: '#16a34a' }
-];
-const intRule = { re: /[^0-9-]/g, ic: 'bi-123', im: 'text', up: true, max: 8, txt: 'Responde <b>solo con el número entero</b>, sin espacios (puede llevar signo −).', warn: 'Solo se permiten números y el signo menos.' };
+let SECS_J = [];const intRule = { re: /[^0-9-]/g, ic: 'bi-123', im: 'text', up: true, max: 8, txt: 'Responde <b>solo con el número entero</b>, sin espacios (puede llevar signo −).', warn: 'Solo se permiten números y el signo menos.' };
 const textRule = { re: /[^A-ZÁÉÍÓÚÑ0-9 .¿?¡!_-]/gi, ic: 'bi-text-left', im: 'text', up: true, max: 120, txt: 'Escribe el texto solicitado, sin respuestas adicionales.', warn: 'Usa letras, números y espacios.' };
 const decRule = { re: /[^0-9.\-]/g, ic: 'bi-123', im: 'decimal', up: true, max: 10, txt: 'Responde <b>solo con el número</b>. Si el resultado es de tipo <b>double</b>, escribe el punto decimal (por ejemplo <span class="mono">4.0</span> o <span class="mono">2.5</span>).', warn: 'Solo se permiten números, punto decimal y signo menos.' };
 const boolRule = { re: /[^A-Z]/g, ic: 'bi-toggle-on', im: 'text', up: true, max: 5, txt: 'Responde <b>true</b> o <b>false</b>.', warn: 'Escribe true o false.' };
 const jcode = s => `<pre class="jcode">${esc(s)}</pre>`;
-/* Símbolos de diagrama de flujo (ANSI/ISO 5807) */
+let BANKJ = {};/* Símbolos de diagrama de flujo (ANSI/ISO 5807) */
 const FSYM = {
   term: { svg: '<rect x="20" y="15" width="160" height="50" rx="25" />', ok: 'Inicio o fin del algoritmo (terminal)' },
   proc: { svg: '<rect x="20" y="15" width="160" height="50" />', ok: 'Proceso: una operación o asignación' },
@@ -1556,6 +1527,30 @@ function fcLoop(p) {               // Inicio → Leer → inicialización → ¿
 }
 const jtrunc = (a, b) => Math.trunc(a / b);
 const jdec = x => Number.isInteger(x) ? x.toFixed(1) : String(+x.toFixed(6));
+/* Vector visual del Parcial 2: muestra datos, recorrido y desplazamiento en una sola representación. */
+function p2VectorSVG(vals, start, step, threshold = null) {
+  const cards = vals.map((v, i) => `<g transform="translate(${20 + i * 118},38)"><rect width="96" height="58" rx="7" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/><text x="48" y="24" text-anchor="middle" font-size="18" font-weight="800" fill="#9a3412">${v}</text><text x="48" y="46" text-anchor="middle" font-size="11" fill="#475569">índice ${i}</text></g>`).join('');
+  const final = start + step * vals.length;
+  return `<div class="scratch-wrap"><svg class="scratch-svg" viewBox="0 0 650 260" width="650" role="img" aria-label="Vector de ${vals.length} datos, pseudocódigo de recorrido y diagrama de flujo">
+    <defs><marker id="pv-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L10 5 L0 9z" fill="#334155"/></marker></defs>
+    <text x="20" y="20" font-size="13" font-weight="800" fill="#0f172a">Vector V</text>${cards}
+    <rect x="20" y="112" width="290" height="130" rx="9" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="35" y="136" font-size="12" font-weight="800" fill="#1e3a8a">Pseudocódigo</text>
+    <text x="35" y="160" font-size="12" font-family="Consolas,monospace" fill="#1e293b">total ← 0</text>
+    <text x="35" y="182" font-size="12" font-family="Consolas,monospace" fill="#1e293b">Para i ← 0 hasta ${vals.length - 1}</text>
+    <text x="35" y="204" font-size="12" font-family="Consolas,monospace" fill="#1e293b">${threshold === null ? '   total ← total + V[i]' : `   Si V[i] > ${threshold} Entonces`}</text>
+    ${threshold === null ? '' : `<text x="35" y="216" font-size="12" font-family="Consolas,monospace" fill="#1e293b">      total ← total + V[i]</text><text x="35" y="228" font-size="12" font-family="Consolas,monospace" fill="#1e293b">   FinSi</text>`}
+    <text x="35" y="${threshold === null ? 226 : 240}" font-size="12" font-family="Consolas,monospace" fill="#1e293b">FinPara</text>
+    <rect x="330" y="112" width="300" height="130" rx="9" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="480" y="136" text-anchor="middle" font-size="12" font-weight="800" fill="#334155">Diagrama de flujo</text>
+    <rect x="430" y="148" width="100" height="28" rx="14" fill="#ede9fe" stroke="#7c3aed"/><text x="480" y="167" text-anchor="middle" font-size="11" fill="#4c1d95">Inicio</text>
+    <path d="M480 176V188" stroke="#334155" stroke-width="2" marker-end="url(#pv-arrow)"/>
+    <polygon points="480,188 535,207 480,226 425,207" fill="#fff7ed" stroke="#ea580c"/><text x="480" y="211" text-anchor="middle" font-size="10" font-weight="700" fill="#9a3412">¿i válido?</text>
+    <path d="M535 207H580V232" stroke="#334155" stroke-width="2" marker-end="url(#pv-arrow)"/><text x="550" y="199" font-size="10" fill="#166534">Sí</text>
+    <text x="530" y="248" font-size="11" font-weight="700" fill="#1e293b">V[i] → total</text>
+    <text x="20" y="254" font-size="11" fill="#475569">posX inicial = ${start}; desplazamiento por dato = ${step}; posX final = ${final}</text>
+  </svg></div>`;
+}
 function buildP2Unit3(tipo, seed) {
   const rnd = mulberry32((seed ^ ({ A: 0x1B873593, B: 0xCC9E2D51, C: 0x27D4EB2F }[tipo])) >>> 0);
   const qs = [];
@@ -1593,8 +1588,11 @@ function buildP2Unit3(tipo, seed) {
   push(mcQ('cic', '¿Por qué un bloque por siempre puede bloquear cálculos sin condición de parada?', 'Crea un ciclo infinito que impide continuar hacia las siguientes instrucciones.', ['Detiene automáticamente el programa al primer cálculo.', 'Solo puede sumar números enteros.', 'Cambia todas las variables a cero.'], rnd, 'Comprender'));
   push(mcQ('cic', 'En <span class="mono">Para i ← 10 Hasta 1 Con Paso -1</span>, ¿cuál es el límite?', 'i debe llegar a 1 (condición i >= 1).', ['i comienza en 1.', 'El paso modifica i sumando 10.', 'No existe condición de parada.'], rnd, 'Comprender'));
   push(mcQ('cic', '¿Cuál es la diferencia central entre Mientras y Hacer-Mientras?', 'Hacer-Mientras ejecuta el cuerpo al menos una vez antes de evaluar la condición.', ['Mientras siempre ejecuta dos veces.', 'Hacer-Mientras no usa condición.', 'No existe diferencia.'], rnd, 'Comprender'));
-  push(mcQ('cic', `El vector Monedas contiene 10, 25 y 15 y el sprite inicia en x = -100.<div class="my-2">${scratchVectorSVG()}</div>¿Cuál será la X final?`, '50', ['0', '35', '150'], rnd, 'Aplicar')).hlp = 'loop';
-  push(mcQ('cic', `Observa el vector Monedas y responde cuánto suma “decir (total)”.<div class="my-2">${scratchVectorSVG()}</div>`, '50; i es el índice o contador de acceso.', ['35; i guarda el valor de cada moneda.', '15; i cuenta las repeticiones.', '60; i es una bandera lógica.'], rnd, 'Analizar'));
+  { const vals = [R(8, 18), R(12, 28), R(10, 20), R(15, 25)], start = R(-6, -2) * 10, step = R(2, 5) * 10, final = start + step * vals.length;
+    const bad = [...new Set([start, start + step, final - step, final + step].filter(v => v !== final).map(String))].slice(0, 3);
+    push(mcQ('cic', `Observa el vector y el recorrido combinado con pseudocódigo y diagrama de flujo.<div class="my-2 fc-wrap">${p2VectorSVG(vals, start, step)}</div>¿Cuál será la posición X final después de procesar los ${vals.length} elementos?`, String(final), bad, rnd, 'Aplicar')).hlp = 'vector'; }
+  { const vals = [R(8, 18), R(12, 28), R(10, 20), R(15, 25)], total = vals.reduce((s, v) => s + v, 0);
+    push(openQ('cic', `Según el recorrido visual del vector, ¿qué valor queda en <span class="mono">total</span> al terminar?<div class="my-2 fc-wrap">${p2VectorSVG(vals, -100, 50)}</div>`, String(total), intRule, 'num', 'Analizar')).hlp = 'vector'; }
   push(mcQ('cic', '¿Qué representa el pseudocódigo equivalente al recorrido del vector base 0?', 'Para i desde 0 hasta 2 se suman Monedas[i] y se incrementa posX.', ['Se recorren los elementos de 1 hasta 3 multiplicados por i.', 'Solo se procesa el primer elemento.', 'Se reinicia Monedas en cada vuelta.'], rnd, 'Crear'));
 
   /* Bloque V: equivalencias entre paradigmas */
@@ -1609,7 +1607,8 @@ function buildP2Unit3(tipo, seed) {
   push(mcQ('alg', 'Para c = 1 hasta 4, suma solo los pares. ¿Qué suma queda al final?', '6.', ['0', '4', '10'], rnd, 'Aplicar'));
   push(mcQ('alg', '¿Cuál es la corrección al pseudocódigo donde suma empieza en 10 y se sobrescribe con calificacion?', 'Inicializar suma = 0 y usar suma ← suma + calificacion.', ['Conservar suma = 10 y imprimir calificacion.', 'Eliminar el ciclo y leer una sola nota.', 'Asignar promedio ← calificacion.'], rnd, 'Analizar'));
   push(mcQ('alg', '¿Qué diferencia existe entre contador y acumulador?', 'El contador cambia por una cantidad fija; el acumulador suma valores variables.', ['Ambos siempre aumentan de uno en uno.', 'El contador guarda texto y el acumulador banderas.', 'No existe diferencia.'], rnd, 'Comprender'));
-  push(openQ('alg', 'V = [4, 6, 2, 8]. Recorre de 0 a 3 y acumula solo elementos mayores que 4. ¿Qué imprime acum?', '14', intRule, 'num', 'Analizar')).hlp = 'pseudo';
+  { const vals = [R(3, 9), R(4, 10), R(2, 8), R(6, 12)], threshold = R(4, 6), acum = vals.filter(v => v > threshold).reduce((s, v) => s + v, 0);
+    push(openQ('alg', `Recorre el vector visualizado y acumula únicamente los valores mayores que ${threshold}. ¿Qué imprime <span class="mono">acum</span>?<div class="my-2 fc-wrap">${p2VectorSVG(vals, -80, 20, threshold)}</div>`, String(acum), intRule, 'num', 'Analizar')).hlp = 'pseudo'; }
   push(mcQ('alg', `Con llaves = 2 y alarmaActiva = Verdadero, ¿qué bloque ejecuta la agrupación?<div class="my-2">${scratchNestedSVG()}</div>`, 'Acceso denegado.', ['Puerta abierta.', 'Ninguna acción.', 'Se abre y se activa la alarma.'], rnd, 'Analizar'));
   push(mcQ('alg', '¿Qué estructura completa el algoritmo que pide N y calcula su tabla del 1 al 10 solo si N > 0?', 'Si (N > 0) Entonces + Para i ← 1 hasta 10 + SiNo + mensaje.', ['Un Mientras infinito sin condición.', 'Solo un Para sin validar N.', 'Una decisión que imprime todos los resultados sin ciclo.'], rnd, 'Crear'));
   return qs;
@@ -1909,6 +1908,7 @@ const MSG = {
   incorrecta: 'Contraseña incorrecta.',
   cambio: 'La contraseña ha cambiado. Solicita la nueva a tu profesor(a).',
   cerrado: 'El examen está cerrado por ahora. Consulta a tu profesor(a).',
+  preguntas: 'No se pudo cargar el banco local de preguntas.',
   red: 'No hay conexión con el servidor. Revisa tu internet e inténtalo otra vez.',
   config: 'El examen aún no está conectado a la hoja de Google (falta configurar el ENDPOINT).',
   auth: 'Tu sesión de administrador expiró. Vuelve a entrar.',
@@ -2478,7 +2478,7 @@ window.addEventListener('beforeunload', e => { if (examActive || (S && S.result 
 const PANEL_MODE = new URLSearchParams(location.search).get('panel') === '1' && window.parent !== window;
 $('#btn-prof-movil').onclick = () => show('clave');
 (async function init() {
-  if (typeof EXAM_DATA_READY !== 'undefined') await EXAM_DATA_READY;
+  await EXAM_DATA_READY;
   { const dd = $('#d-dur'); if (dd) dd.textContent = CFG.DURACION_MIN; }
   let sess = null; try { sess = JSON.parse(SS.get('eq_sess') || 'null'); } catch (e) { }
   if (PANEL_MODE) { document.body.classList.add('modo-panel'); $$('.screen').forEach(s => s.classList.add('d-none')); return; }   // el Dashboard inyecta aquí su panel
@@ -2502,25 +2502,6 @@ $('#btn-prof-movil').onclick = () => show('clave');
   else show('clave');
   flushQueue();
 })();
-if (!PANEL_MODE) {
-  const onBackExam = () => {
-    const openModal = document.querySelector('.modal.show');
-    if (openModal) {
-      const btn = openModal.querySelector('.btn-close, [data-bs-dismiss="modal"]');
-      if (btn) { btn.click(); return true; }
-    }
-    if (examActive && S && !S.fin) return false;
-    window.location.href = '../index.html';
-    return true;
-  };
-  document.addEventListener('backbutton', e => { e.preventDefault(); onBackExam(); }, false);
-  try {
-    history.pushState({ modulo: 'examen-cib' }, '');
-    window.addEventListener('popstate', () => {
-      if (!onBackExam()) history.pushState({ modulo: 'examen-cib' }, '');
-    });
-  } catch (e) {}
-}
 </script>
 </body>
 </html>
