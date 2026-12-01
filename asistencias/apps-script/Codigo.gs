@@ -5099,9 +5099,9 @@ const examsReady_ = () => typeof Examenes !== "undefined";
 
 /** Público: qué exámenes mostrar en la página de inicio (algún parcial abierto). */
 function examLinks_() {
-  if (!examsReady_()) return { exams: [] };
+  if (!examsReady_()) return { installed: false, exams: [] };
   const st = Examenes.estado();
-  return { exams: Object.keys(st).filter(m => st[m].abierto1 || st[m].abierto2).map(m => ({ id: m, nombre: st[m].nombre, page: EXAM_PAGES[m] || "" })) };
+  return { installed: true, exams: Object.keys(st).filter(m => st[m].abierto1 || st[m].abierto2).map(m => ({ id: m, nombre: st[m].nombre, page: EXAM_PAGES[m] || "" })) };
 }
 
 /** Panel: estado de cada examen (parciales abiertos o cerrados). */
