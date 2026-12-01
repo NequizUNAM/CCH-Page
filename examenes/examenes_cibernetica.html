@@ -1553,6 +1553,7 @@ function p2VectorSVG(vals, start, step, threshold = null) {
 }
 function buildP2Unit3(tipo, seed) {
   const rnd = mulberry32((seed ^ ({ A: 0x1B873593, B: 0xCC9E2D51, C: 0x27D4EB2F }[tipo])) >>> 0);
+  const R = (min, max) => min + Math.floor(rnd() * (max - min + 1));
   const qs = [];
   const push = q => { qs.push(q); return q; };
 
