@@ -260,7 +260,8 @@
     limpiarMensaje();
     cargarIndicador('Cargando proyectos…', true);
     var cont = $('lista-proyectos');
-    if (cont) cont.innerHTML = '<p class="cargando">Cargando proyectos…</p>';
+    if (cont) cont.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
+      'Cargando proyectos…</td></tr>';
     pedirJson('indice').then(function (datos) {
       estado.indice = datos;
       var ciclo = $('ciclo');
@@ -281,34 +282,38 @@
     var cont = $('lista-proyectos');
     if (!cont) return;
     if (!proyectos.length) {
-      cont.innerHTML = '<p class="vacio">No hay proyectos activos.</p>';
+      cont.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
+        'No hay proyectos activos.</td></tr>';
       return;
     }
     cont.innerHTML = proyectos.map(function (p) {
       var color = p.color || '#002663';
-      return '<article class="tarjeta-proyecto" tabindex="0" role="button" ' +
+      return '<tr class="fila-proyecto" tabindex="0" ' +
+        'aria-label="Abrir proyecto ' + R.escapeHtml(p.nombre || p.slug) + '" ' +
         'data-slug="' + R.escapeHtml(p.slug) + '" ' +
         'style="--color-proyecto:' + R.escapeHtml(color) + '">' +
-        '<div class="franja" style="background:' + R.escapeHtml(color) + '"></div>' +
-        '<div class="cuerpo-tarjeta">' +
-        '<div class="folio">' + R.escapeHtml(p.folio || '') + '</div>' +
-        '<div class="hashtag">' + R.escapeHtml(p.hashtag || '') + '</div>' +
-        '<h3>' + R.escapeHtml(p.nombre || p.slug) + '</h3>' +
-        '<div class="contadores">' +
-        '<span title="Sesiones">📄 ' + (p.sesiones || 0) + ' minutas</span>' +
-        '<span title="Pendientes abiertos">📌 ' + (p.pendientesAbiertos || 0) + ' pendientes</span>' +
-        '<span title="Hitos">🎯 ' + (p.hitos || 0) + ' hitos</span>' +
-        '</div></div></article>';
+        '<td class="text-nowrap">' + R.escapeHtml(p.folio || '—') + '</td>' +
+        '<th scope="row"><span class="proyecto-color" aria-hidden="true"></span>' +
+        '<span class="proyecto-nombre">' + R.escapeHtml(p.nombre || p.slug) +
+        '</span>' +
+        (p.hashtag ? '<span class="proyecto-hashtag">' +
+          R.escapeHtml(p.hashtag) + '</span>' : '') + '</th>' +
+        '<td>' + (Number(p.sesiones) || 0) + '</td>' +
+        '<td>' + (Number(p.pendientesAbiertos) || 0) + '</td>' +
+        '<td>' + (Number(p.hitos) || 0) + '</td>' +
+        '<td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary" ' +
+        'data-abrir-proyecto aria-label="Ver ' +
+        R.escapeHtml(p.nombre || p.slug) + '">Ver detalle</button></td></tr>';
     }).join('');
 
-    cont.querySelectorAll('.tarjeta-proyecto').forEach(function (tarjeta) {
-      tarjeta.addEventListener('click', function () {
-        cargarProyecto(tarjeta.getAttribute('data-slug'));
+    cont.querySelectorAll('.fila-proyecto').forEach(function (fila) {
+      fila.addEventListener('click', function () {
+        cargarProyecto(fila.getAttribute('data-slug'));
       });
-      tarjeta.addEventListener('keydown', function (ev) {
+      fila.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
-          cargarProyecto(tarjeta.getAttribute('data-slug'));
+          cargarProyecto(fila.getAttribute('data-slug'));
         }
       });
     });
