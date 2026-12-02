@@ -154,9 +154,9 @@ compartidos. Cerrar sesión elimina la sesión guardada.
   responsable, fecha compromiso, estado y prioridad desde un modal.
 - **Carga:** indicador al cambiar de proyecto o sección y estado de
   guardado en el modal.
-- **Panel de proyectos:** tarjeta por proyecto activo con folio,
-  hashtag, nombre, franja con su color y contadores (minutas,
-  pendientes abiertos, hitos). Clic → carga el proyecto.
+- **Panel de proyectos:** tabla por proyecto activo con folio,
+  hashtag, nombre, color y contadores. Al seleccionar una fila o
+  “Ver detalle”, carga la información completa debajo de la tabla.
 - **Documentos del proyecto (API):** la acción POST `documentos` con
   `slug` devuelve enlaces a los archivos del directorio enlazado. La
   interfaz actual no consume todavía esta acción.

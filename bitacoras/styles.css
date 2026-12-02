@@ -90,46 +90,47 @@ input, select { font: inherit; }
 }
 .cargando, .vacio { color: var(--texto-secundario); }
 
-/* Tarjetas de proyectos */
-.rejilla-proyectos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
-  margin: 8px 0 4px;
-}
-.tarjeta-proyecto {
+/* Tabla de proyectos */
+.proyectos-tabla-wrap { margin: 8px 0 4px; }
+.proyectos-tabla {
+  margin-bottom: 0;
   border: 1px solid var(--borde);
-  border-radius: var(--radio);
+  border-radius: 10px;
   overflow: hidden;
   background: #fff;
-  cursor: pointer;
-  transition: box-shadow .15s ease, transform .15s ease;
 }
-.tarjeta-proyecto:hover, .tarjeta-proyecto:focus-visible {
-  box-shadow: 0 4px 14px rgba(0, 38, 99, .18);
-  transform: translateY(-2px);
-  outline: 2px solid var(--azul);
-  outline-offset: 2px;
+.proyectos-tabla thead th {
+  background: #f7f8fa;
+  color: #687386;
+  font-size: .76rem;
+  font-weight: 600;
+  letter-spacing: .035em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.tarjeta-proyecto .franja { height: 8px; }
-.tarjeta-proyecto .cuerpo-tarjeta { padding: 12px 14px 14px; }
-.tarjeta-proyecto .folio {
-  font-size: .85rem;
-  font-weight: 700;
+.proyectos-tabla tbody tr.fila-proyecto { cursor: pointer; }
+.proyectos-tabla tbody tr.fila-proyecto:hover,
+.proyectos-tabla tbody tr.fila-proyecto:focus-visible {
+  --bs-table-bg: #f4f7fc;
+  outline: 2px solid var(--color-proyecto, var(--azul));
+  outline-offset: -2px;
+}
+.proyectos-tabla th[scope="row"] { min-width: 230px; }
+.proyecto-color {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--color-proyecto, var(--azul));
+}
+.proyecto-nombre { color: var(--azul); font-weight: 600; }
+.proyecto-hashtag {
+  display: block;
+  padding-left: 18px;
   color: var(--texto-secundario);
-}
-.tarjeta-proyecto .hashtag {
-  color: var(--color-proyecto, var(--azul));
-  font-weight: 700;
-  font-size: .95rem;
-}
-.tarjeta-proyecto h3 { margin: 4px 0 10px; font-size: 1.05rem; }
-.tarjeta-proyecto .contadores {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: .88rem;
-  color: var(--texto-secundario);
+  font-size: .8rem;
+  font-weight: 400;
 }
 
 /* Vista de proyecto */
@@ -380,7 +381,7 @@ input, select { font: inherit; }
   .encabezado h1 { font-size: 1.6rem; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; }
   .tab-boton { white-space: nowrap; }
-  .rejilla-proyectos { grid-template-columns: 1fr; }
+  .proyectos-tabla { min-width: 690px; }
   .rejilla-evidencias { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 
@@ -445,13 +446,10 @@ body {
   border-bottom: 2px solid #174ea6;
 }
 
-.tarjeta-proyecto, .sesion, .pendiente, .hito {
+.sesion, .pendiente, .hito {
   border: 1px solid #e6e9ef;
   border-radius: 12px;
   box-shadow: 0 2px 8px rgba(27, 39, 61, .035);
-}
-.tarjeta-proyecto:hover, .tarjeta-proyecto:focus-visible {
-  box-shadow: 0 8px 22px rgba(27, 39, 61, .09);
 }
 .franja-proyecto { border-radius: 12px 12px 0 0; }
 .encabezado-proyecto {

@@ -58,7 +58,21 @@
 
   <section aria-labelledby="titulo-proyectos">
     <h2 id="titulo-proyectos">Proyectos</h2>
-    <div id="lista-proyectos" class="rejilla-proyectos"></div>
+    <div class="table-responsive proyectos-tabla-wrap">
+      <table class="table table-hover align-middle proyectos-tabla">
+        <thead>
+          <tr>
+            <th scope="col">Folio</th>
+            <th scope="col">Proyecto</th>
+            <th scope="col">Minutas</th>
+            <th scope="col">Pendientes abiertos</th>
+            <th scope="col">Hitos</th>
+            <th scope="col"><span class="visually-hidden">Abrir</span></th>
+          </tr>
+        </thead>
+        <tbody id="lista-proyectos"></tbody>
+      </table>
+    </div>
   </section>
 
   <section id="vista-proyecto" aria-labelledby="proyecto-nombre" hidden>
