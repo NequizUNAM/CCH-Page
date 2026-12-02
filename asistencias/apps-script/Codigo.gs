@@ -27,7 +27,7 @@
  * ============================================================
  */
 
-const API_VERSION = "6.5.0";
+const API_VERSION = "6.6.0";
 const REPORT_PREFIX = "Reporte_";
 
 const SHEETS = {
@@ -43,7 +43,7 @@ const WEB = {
   PROJECTS:    { name: "W_Proyectos",      headers: ["ID", "ID_Curso", "Nombre", "Rubros", "ID_Componente", "Registro_Abierto", "Creado"] },
   TEAMS:       { name: "W_Equipos",        headers: ["ID_Equipo", "ID_Proyecto", "ID_Curso", "Nombre_Equipo", "Cuenta", "Registrado", "Registrado_Por"] },
   TEAM_EVALS:  { name: "W_EvalEquipos",    headers: ["ID_Equipo", "ID_Proyecto", "Estrellas", "Calificacion", "Observaciones", "Actualizado"] },
-  EVIDENCE:    { name: "W_Evidencias",     headers: ["ID", "Cuenta", "ID_Curso", "Tipo", "Titulo", "Descripcion", "Archivo_URL", "Archivo_Nombre", "Enviado", "Estado", "Puntos", "ID_Componente", "Aplicado", "Nota"] },
+  EVIDENCE:    { name: "W_Evidencias",     headers: ["ID", "Cuenta", "ID_Curso", "Tipo", "Titulo", "Descripcion", "Archivo_URL", "Archivo_Nombre", "Enviado", "Estado", "Puntos", "ID_Componente", "Aplicado", "Nota", "ID_Equipo", "Clave_Actividad", "Archivo_ID"] },
   COMMENTS:    { name: "W_Comentarios",    headers: ["ID", "Cuenta", "ID_Curso", "Texto", "Fecha"] },
   TASKS:       { name: "W_Tareas",         headers: ["ID", "ID_Curso", "Titulo", "Contenido", "Fecha_Inicio", "Fecha_Cierre", "Materia", "Grupo", "Orden"], text: ["ID", "ID_Curso", "Fecha_Inicio", "Fecha_Cierre", "Materia", "Grupo"] },
   // Enlace de columnas del Reporte_ con un componente, proyecto o promedio
@@ -151,8 +151,9 @@ const SETTINGS = {
 
   // ---- Equipos y evidencias ----
   MAX_TEAM_SIZE: 8,
-  MAX_FILE_MB: 8,
-  ALLOWED_MIME: /^(image\/(png|jpe?g|webp|heic|heif)|application\/pdf)$/i,
+  MAX_FILE_MB: 100,
+  EVIDENCE_CHUNK_BYTES: 2 * 1024 * 1024,
+  EVIDENCE_UPLOAD_TTL_MS: 24 * 60 * 60 * 1000,
   EVIDENCE_TYPES: ["Extracurricular", "Evento", "Proyecto", "Actividad", "Otro"],
 
   // ---- Asistencia (v4) ----
@@ -254,7 +255,10 @@ function routes_() {
   // ---- Alumno ----
   studentData:        { auth: "student", fn: studentData_ },
   registerTeam:       { auth: "student", fn: studentRegisterTeam_, lock: true },
-  uploadEvidence:     { auth: "student", fn: uploadEvidence_, lock: true },
+  uploadEvidence:     { auth: "student", fn: () => { throw new Error("Actualiza la página para usar la carga segura de PDF."); } },
+  beginEvidenceUpload:{ auth: "student", fn: beginEvidenceUpload_, lock: true },
+  uploadEvidenceChunk:{ auth: "student", fn: uploadEvidenceChunk_ },
+  cancelEvidenceUpload:{ auth: "student", fn: cancelEvidenceUpload_, lock: true },
 
   // ---- Administrador ----
   adminBootstrap:     { auth: "admin", fn: adminBootstrap_ },
@@ -269,6 +273,7 @@ function routes_() {
   saveTeamEval:       { auth: "admin", fn: synced(saveTeamEval_, byResult), lock: true },
   listEvidence:       { auth: "admin", fn: listEvidence_ },
   reviewEvidence:     { auth: "admin", fn: synced(reviewEvidence_, byResult), lock: true },
+  deleteEvidence:     { auth: "admin", fn: synced(deleteEvidence_, byResult), lock: true },
   searchStudents:     { auth: "admin", fn: searchStudents_ },
   studentProfile:     { auth: "admin", fn: studentProfile_ },
   addComment:         { auth: "admin", fn: addComment_, lock: true },
@@ -3019,7 +3024,7 @@ function saveTeamEval_(params) {
 // ============================================================
 // EVIDENCIAS Y PUNTOS ADICIONALES
 //
-// El alumno sube una evidencia (foto/PDF o enlace) → Estado "Pendiente".
+// El alumno sube una evidencia PDF → Estado "Pendiente".
 // Tú decides: "Aplicada" con N puntos sobre un componente manual
 // (p. ej. Parcial 2), o "Rechazada". Los puntos aplicados se suman a la
 // calificación de ese componente (tope: su máximo) y el alumno ve un
@@ -3029,47 +3034,307 @@ function saveTeamEval_(params) {
 // ============================================================
 
 const EVIDENCE_STATES = ["Pendiente", "Aplicada", "Rechazada"];
+const EVIDENCE_UPLOAD_PREFIX = "CCH_EVIDENCE_UPLOAD_";
+const EVIDENCE_SLOT_PREFIX = "CCH_EVIDENCE_SLOT_";
 
-function uploadEvidence_(params, ctx) {
+function beginEvidenceUpload_(params, ctx) {
   const cuenta = ctx.cuenta;
   const idCurso = cleanText_(params.idCurso);
+  if (!idCurso) throw new Error("Elige un grupo válido.");
 
-  const myCourses = studentCourseIds_(cuenta);
-  if (!myCourses.includes(idCurso)) throw new Error("Elige uno de tus grupos.");
+  const size = Number(params.size);
+  if (!Number.isSafeInteger(size) || size <= 0 || size > SETTINGS.MAX_FILE_MB * 1024 * 1024) {
+    throw new Error(`El PDF debe pesar entre 1 byte y ${SETTINGS.MAX_FILE_MB} MB.`);
+  }
+  const originalName = cleanText_(params.name);
+  if (!/\.pdf$/i.test(originalName)) throw new Error("El archivo debe ser PDF.");
+  const safeName = originalName.replace(/[^\w.\-áéíóúñÁÉÍÓÚÑ ]/g, "_").slice(0, 100) || "evidencia.pdf";
+  const purpose = cleanText_(params.purpose);
+  const props = PropertiesService.getScriptProperties();
+  cleanupStaleEvidenceUploads_();
+  const rows = evidenceRows_();
+  let slotKey, record;
 
-  const titulo = cleanText_(params.titulo).slice(0, 120);
-  const tipo = SETTINGS.EVIDENCE_TYPES.includes(cleanText_(params.tipo)) ? cleanText_(params.tipo) : "Otro";
-  const descripcion = cleanText_(params.descripcion).slice(0, 1000);
-  const link = cleanText_(params.link);
-  if (!titulo) throw new Error("Escribe un título para tu evidencia.");
-  if (link && !/^https?:\/\/\S+$/i.test(link)) throw new Error("El enlace debe empezar con http:// o https://");
-
-  let url = link;
-  let fileName = "";
-
-  if (params.file && params.file.data) {
-    const mime = cleanText_(params.file.type);
-    if (!SETTINGS.ALLOWED_MIME.test(mime)) throw new Error("Solo se aceptan imágenes (JPG, PNG, WEBP, HEIC) o PDF.");
-
-    const bytes = Utilities.base64Decode(params.file.data);
-    if (bytes.length > SETTINGS.MAX_FILE_MB * 1024 * 1024) throw new Error(`El archivo supera ${SETTINGS.MAX_FILE_MB} MB.`);
-
-    const safeName = cleanText_(params.file.name).replace(/[^\w.\-áéíóúñÁÉÍÓÚÑ ]/g, "_").slice(0, 80) || "evidencia";
-    const stamp = Utilities.formatDate(new Date(), getSpreadsheetTz_(), "yyyyMMdd-HHmm");
-    const file = evidenceFolder_().createFile(Utilities.newBlob(bytes, mime, `${cuenta}_${stamp}_${safeName}`));
-    url = file.getUrl();
-    fileName = safeName;
+  if (purpose === "project") {
+    const projectId = cleanText_(params.projectId);
+    const teamId = cleanText_(params.teamId);
+    const project = projectsFor_(idCurso).find(p => p.id === projectId);
+    const team = teamsFor_(idCurso).find(t => t.id === teamId && t.projectId === projectId);
+    if (!project || !team || !team.members.includes(cuenta)) throw new Error("Solo los integrantes del equipo registrado pueden subir la evidencia.");
+    if (rows.some(e => e.teamId === teamId && e.tipo === "Proyecto")) throw new Error("Este equipo ya subió la evidencia del proyecto.");
+    slotKey = `project:${teamId}`;
+    record = {
+      idCurso, projectId, teamId, titulo: project.nombre, tipo: "Proyecto",
+      descripcion: "", activityKey: ""
+    };
+  } else if (purpose === "extracurricular") {
+    if (!studentCourseIds_(cuenta).includes(idCurso)) throw new Error("Elige uno de tus grupos.");
+    const titulo = cleanText_(params.titulo).slice(0, 120);
+    const tipo = cleanText_(params.tipo);
+    const activityKey = normalizeKey_(titulo).replace(/\s+/g, " ");
+    if (!titulo || !activityKey) throw new Error("Escribe el nombre de la actividad.");
+    if (!SETTINGS.EVIDENCE_TYPES.includes(tipo) || tipo === "Proyecto") throw new Error("Tipo de actividad inválido.");
+    if (rows.some(e => e.cuenta === cuenta && e.idCurso === idCurso && !e.teamId &&
+        (e.activityKey === activityKey || normalizeKey_(e.titulo).replace(/\s+/g, " ") === activityKey))) {
+      throw new Error("Ya subiste una evidencia para esta actividad en este grupo.");
+    }
+    slotKey = `extracurricular:${idCurso}:${cuenta}:${activityKey}`;
+    record = {
+      idCurso, teamId: "", titulo, tipo,
+      descripcion: cleanText_(params.descripcion).slice(0, 1000), activityKey
+    };
+  } else {
+    throw new Error("Tipo de carga inválido.");
   }
 
-  if (!url) throw new Error("Adjunta un archivo o escribe un enlace.");
+  const slotProperty = evidenceSlotProperty_(slotKey);
+  const previousUploadId = props.getProperty(slotProperty);
+  if (previousUploadId) {
+    const previousKey = evidenceUploadProperty_(previousUploadId);
+    const previous = parseJson_(props.getProperty(previousKey), null);
+    if (previous && Date.now() - Number(previous.lastActivity || previous.startedAt) < SETTINGS.EVIDENCE_UPLOAD_TTL_MS) {
+      throw new Error("Ya hay una carga en curso para esta evidencia. Espera a que termine o inténtalo de nuevo más tarde.");
+    }
+    props.deleteProperty(previousKey);
+    props.deleteProperty(slotProperty);
+  }
 
-  Db.append(WEB.EVIDENCE, [{
-    ID: shortId_(), Cuenta: cuenta, ID_Curso: idCurso, Tipo: tipo, Titulo: titulo,
-    Descripcion: descripcion, Archivo_URL: url, Archivo_Nombre: fileName || link,
-    Enviado: new Date(), Estado: "Pendiente", Puntos: "", ID_Componente: "", Aplicado: "", Nota: ""
-  }]);
+  const stamp = Utilities.formatDate(new Date(), getSpreadsheetTz_(), "yyyyMMdd-HHmmss");
+  const driveName = `${cuenta}_${stamp}_${safeName}`;
+  const response = UrlFetchApp.fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,webViewLink",
+    {
+      method: "post",
+      contentType: "application/json; charset=UTF-8",
+      headers: {
+        Authorization: `Bearer ${ScriptApp.getOAuthToken()}`,
+        "X-Upload-Content-Type": "application/pdf",
+        "X-Upload-Content-Length": String(size)
+      },
+      payload: JSON.stringify({ name: driveName, mimeType: "application/pdf", parents: [evidenceFolder_().getId()] }),
+      muteHttpExceptions: true
+    }
+  );
+  const status = response.getResponseCode();
+  const uploadUrl = response.getHeaders().Location || response.getHeaders().location;
+  if (status < 200 || status >= 300 || !uploadUrl) {
+    console.error(`Drive no inició la carga PDF (HTTP ${status}).`);
+    throw new Error("No se pudo iniciar la carga en Drive. Inténtalo de nuevo.");
+  }
 
-  return { message: "Evidencia enviada ✅ Tu profesor la revisará." };
+  const uploadId = Utilities.getUuid().replace(/-/g, "");
+  const now = Date.now();
+  const upload = Object.assign(record, {
+    uploadUrl, account: cuenta, fileName: safeName, driveName, size,
+    chunkSize: SETTINGS.EVIDENCE_CHUNK_BYTES, startedAt: now, lastActivity: now,
+    slotProperty
+  });
+  props.setProperty(evidenceUploadProperty_(uploadId), JSON.stringify(upload));
+  props.setProperty(slotProperty, uploadId);
+  return { uploadId, chunkSize: upload.chunkSize, message: "Carga iniciada." };
+}
+
+function uploadEvidenceChunk_(params, ctx) {
+  const uploadId = cleanText_(params.uploadId);
+  if (!/^[a-f0-9]{32}$/i.test(uploadId)) throw new Error("Identificador de carga inválido.");
+  const property = evidenceUploadProperty_(uploadId);
+  const props = PropertiesService.getScriptProperties();
+  const upload = parseJson_(props.getProperty(property), null);
+  if (!upload || upload.account !== ctx.cuenta) throw new Error("La carga ya no está disponible. Iníciala de nuevo.");
+  if (upload.complete) return { complete: true, message: "PDF enviado ✅ Tu profesor lo revisará." };
+  if (Date.now() - Number(upload.lastActivity || upload.startedAt) >= SETTINGS.EVIDENCE_UPLOAD_TTL_MS) {
+    releaseEvidenceUpload_(uploadId, upload);
+    throw new Error("La carga expiró. Iníciala de nuevo.");
+  }
+
+  const index = Number(params.chunkIndex);
+  const totalChunks = Math.ceil(upload.size / upload.chunkSize);
+  if (!Number.isInteger(index) || index < 0 || index >= totalChunks) throw new Error("Número de bloque inválido.");
+  const encoded = cleanText_(params.data);
+  if (!encoded || encoded.length > Math.ceil(upload.chunkSize * 4 / 3) + 8) throw new Error("El bloque está vacío o supera el tamaño permitido.");
+
+  let bytes;
+  try { bytes = Utilities.base64Decode(encoded); }
+  catch (error) { throw new Error("El bloque recibido no es válido."); }
+  const start = index * upload.chunkSize;
+  const expectedLength = Math.min(upload.chunkSize, upload.size - start);
+  if (bytes.length !== expectedLength) throw new Error("El tamaño del bloque recibido no coincide.");
+  if (index === 0 && !pdfHeaderPresent_(bytes)) throw new Error("El archivo no contiene una cabecera PDF válida.");
+
+  const end = start + bytes.length - 1;
+  const isFinal = index === totalChunks - 1;
+  let response;
+  try {
+    response = sendEvidenceChunkToDrive_(upload, start, end, bytes);
+  } catch (error) {
+    response = recoverEvidenceUploadResponse_(upload, start, end, bytes, isFinal);
+  }
+  if (response.getResponseCode() >= 500) {
+    response = recoverEvidenceUploadResponse_(upload, start, end, bytes, isFinal);
+  }
+  const status = response.getResponseCode();
+  const completed = status === 200 || status === 201;
+  if (!isFinal && status !== 308) {
+    if (completed) return completeEvidenceUpload_(uploadId, upload, property, props, response);
+    console.error(`Drive rechazó el bloque ${index} (HTTP ${status}).`);
+    throw new Error("Drive no confirmó un bloque de la carga. Inténtalo de nuevo.");
+  }
+  if (!isFinal) {
+    const responseHeaders = response.getHeaders();
+    const range = responseHeaders.Range || responseHeaders.range || "";
+    const acknowledged = /^bytes=0-(\d+)$/i.exec(String(range));
+    if (!acknowledged || Number(acknowledged[1]) < end) {
+      throw new Error("Drive no confirmó todos los datos del bloque. Inténtalo de nuevo.");
+    }
+  }
+  if (isFinal && !completed) {
+    console.error(`Drive no finalizó el PDF (HTTP ${status}).`);
+    throw new Error("Drive no pudo completar el PDF. Inténtalo de nuevo.");
+  }
+
+  if (!completed) {
+    upload.lastActivity = Date.now();
+    props.setProperty(property, JSON.stringify(upload));
+    return { complete: false, nextChunk: index + 1 };
+  }
+
+  return completeEvidenceUpload_(uploadId, upload, property, props, response);
+}
+
+function sendEvidenceChunkToDrive_(upload, start, end, bytes) {
+  return UrlFetchApp.fetch(upload.uploadUrl, {
+    method: "put",
+    contentType: "application/pdf",
+    headers: {
+      Authorization: `Bearer ${ScriptApp.getOAuthToken()}`,
+      "Content-Range": `bytes ${start}-${end}/${upload.size}`
+    },
+    payload: bytes,
+    followRedirects: false,
+    muteHttpExceptions: true
+  });
+}
+
+function recoverEvidenceUploadResponse_(upload, start, end, bytes, isFinal) {
+  const status = UrlFetchApp.fetch(upload.uploadUrl, {
+    method: "put",
+    headers: {
+      Authorization: `Bearer ${ScriptApp.getOAuthToken()}`,
+      "Content-Range": `bytes */${upload.size}`
+    },
+    followRedirects: false,
+    muteHttpExceptions: true
+  });
+  const code = status.getResponseCode();
+  if (code === 200 || code === 201) return status;
+  if (code !== 308) {
+    console.error(`Drive no pudo consultar el avance de la carga (HTTP ${code}).`);
+    throw new Error("No se pudo confirmar el avance de la carga. Inténtalo de nuevo.");
+  }
+
+  const responseHeaders = status.getHeaders();
+  const range = responseHeaders.Range || responseHeaders.range || "";
+  const acknowledged = /^bytes=0-(\d+)$/i.exec(String(range));
+  const nextOffset = acknowledged ? Number(acknowledged[1]) + 1 : 0;
+  if (isFinal && nextOffset >= end + 1) return sendEvidenceChunkToDrive_(upload, start, end, bytes);
+  if (nextOffset >= end + 1) return status;
+  if (nextOffset !== start || isFinal) throw new Error("La carga quedó incompleta; vuelve a intentarlo.");
+  Utilities.sleep(300);
+  return sendEvidenceChunkToDrive_(upload, start, end, bytes);
+}
+
+function completeEvidenceUpload_(uploadId, upload, property, props, response) {
+  let file;
+  try { file = JSON.parse(response.getContentText()); }
+  catch (error) { throw new Error("Drive completó la carga pero devolvió una respuesta inválida."); }
+  if (!file.id) throw new Error("Drive completó la carga sin devolver el identificador del archivo.");
+
+  let saved = false;
+  try {
+    return withScriptLock_(() => {
+      if (props.getProperty(upload.slotProperty) !== uploadId) throw new Error("El espacio de evidencia ya no está reservado para esta carga.");
+      validateEvidenceUploadTarget_(upload);
+      const url = file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`;
+      const evidenceId = shortId_();
+      Db.append(WEB.EVIDENCE, [{
+        ID: evidenceId, Cuenta: upload.account, ID_Curso: upload.idCurso, Tipo: upload.tipo,
+        Titulo: upload.titulo, Descripcion: upload.descripcion, Archivo_URL: url,
+        Archivo_Nombre: upload.fileName, Enviado: new Date(), Estado: "Pendiente",
+        Puntos: "", ID_Componente: "", Aplicado: "", Nota: "",
+        ID_Equipo: upload.teamId, Clave_Actividad: upload.activityKey, Archivo_ID: file.id
+      }]);
+      saved = true;
+      upload.complete = true;
+      upload.lastActivity = Date.now();
+      upload.evidenceId = evidenceId;
+      props.setProperty(property, JSON.stringify(upload));
+      props.deleteProperty(upload.slotProperty);
+      return { complete: true, message: "PDF enviado ✅ Tu profesor lo revisará." };
+    });
+  } catch (error) {
+    if (!saved) {
+      try { DriveApp.getFileById(file.id).setTrashed(true); }
+      catch (cleanupError) { console.error(`No se pudo limpiar el PDF incompleto ${file.id}: ${cleanupError.message}`); }
+    }
+    throw error;
+  }
+}
+
+function cancelEvidenceUpload_(params, ctx) {
+  const uploadId = cleanText_(params.uploadId);
+  const property = evidenceUploadProperty_(uploadId);
+  const props = PropertiesService.getScriptProperties();
+  const upload = parseJson_(props.getProperty(property), null);
+  if (!upload || upload.account !== ctx.cuenta) return { message: "La carga ya estaba cerrada." };
+  if (upload.complete) return { message: "La carga ya se completó." };
+  releaseEvidenceUpload_(uploadId, upload);
+  return { message: "Carga cancelada." };
+}
+
+function validateEvidenceUploadTarget_(upload) {
+  const rows = evidenceRows_();
+  if (upload.teamId) {
+    const team = teamsFor_(upload.idCurso).find(t => t.id === upload.teamId && t.projectId === upload.projectId);
+    if (!team || !team.members.includes(upload.account)) throw new Error("El equipo cambió durante la carga. El PDF no se guardó.");
+    if (rows.some(e => e.teamId === upload.teamId && e.tipo === "Proyecto")) throw new Error("Este equipo ya tiene una evidencia de proyecto.");
+  } else if (!studentCourseIds_(upload.account).includes(upload.idCurso) ||
+      rows.some(e => e.cuenta === upload.account && e.idCurso === upload.idCurso && !e.teamId &&
+        (e.activityKey === upload.activityKey || normalizeKey_(e.titulo).replace(/\s+/g, " ") === upload.activityKey))) {
+    throw new Error("Ya no se puede guardar esta evidencia para el grupo o actividad seleccionada.");
+  }
+}
+
+function pdfHeaderPresent_(bytes) {
+  const header = bytes.slice(0, Math.min(bytes.length, 1024)).map(value => String.fromCharCode(value)).join("");
+  return header.indexOf("%PDF-") !== -1;
+}
+
+function evidenceUploadProperty_(uploadId) {
+  return `${EVIDENCE_UPLOAD_PREFIX}${uploadId}`;
+}
+
+function evidenceSlotProperty_(slotKey) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, slotKey);
+  return `${EVIDENCE_SLOT_PREFIX}${Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, "")}`;
+}
+
+function releaseEvidenceUpload_(uploadId, upload) {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(evidenceUploadProperty_(uploadId));
+  if (upload && props.getProperty(upload.slotProperty) === uploadId) props.deleteProperty(upload.slotProperty);
+}
+
+function cleanupStaleEvidenceUploads_() {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const now = Date.now();
+  Object.keys(all).forEach(key => {
+    if (!key.startsWith(EVIDENCE_UPLOAD_PREFIX)) return;
+    const upload = parseJson_(all[key], null);
+    if (!upload || now - Number(upload.lastActivity || upload.startedAt) < SETTINGS.EVIDENCE_UPLOAD_TTL_MS) return;
+    const uploadId = key.slice(EVIDENCE_UPLOAD_PREFIX.length);
+    releaseEvidenceUpload_(uploadId, upload);
+  });
 }
 
 function evidenceFolder_() {
@@ -3100,8 +3365,18 @@ function evidenceRows_() {
     puntos: toNumberOrNull_(r.Puntos),
     componentId: cleanText_(r.ID_Componente),
     aplicado: toIso_(r.Aplicado),
-    nota: cleanText_(r.Nota)
+    nota: cleanText_(r.Nota),
+    teamId: cleanText_(r.ID_Equipo),
+    activityKey: cleanText_(r.Clave_Actividad),
+    fileId: cleanText_(r.Archivo_ID)
   }));
+}
+
+function projectEvidenceForTeam_(teamId, includeUrl) {
+  const evidence = evidenceRows_().find(e => e.teamId === teamId && e.tipo === "Proyecto");
+  return evidence ? {
+    id: evidence.id, url: includeUrl ? evidence.url : "", archivo: evidence.archivo, enviado: evidence.enviado
+  } : null;
 }
 
 /** cuenta → idComponente → [{ id, titulo, puntos, aplicado }] (solo "Aplicada"). */
@@ -3124,10 +3399,11 @@ function evidenceForStudent_(cuenta) {
   Db.read(WEB.COMPONENTS).rows.forEach(r => { compNames[cleanText_(r.ID)] = cleanText_(r.Nombre); });
 
   return evidenceRows_()
-    .filter(e => e.cuenta === cuenta)
+    .filter(e => !e.teamId && e.cuenta === cuenta)
     .map(e => ({
       id: e.id, idCurso: e.idCurso, grupo: groups[e.idCurso] ? groups[e.idCurso].label : e.idCurso,
       tipo: e.tipo, titulo: e.titulo, descripcion: e.descripcion, archivo: e.archivo,
+      url: /^https?:\/\/drive\.google\.com\//i.test(e.url) ? "" : e.url,
       enviado: e.enviado, estado: e.estado, puntos: e.puntos,
       componente: compNames[e.componentId] || "", aplicado: e.aplicado, nota: e.nota
     }))
@@ -3155,9 +3431,13 @@ function listEvidence_(params) {
     .map(e => {
       const item = Object.assign({}, e, {
         nombre: names[e.cuenta] || "",
-        grupo: groups[e.idCurso] ? groups[e.idCurso].label : e.idCurso
+        grupo: groups[e.idCurso] ? groups[e.idCurso].label : e.idCurso,
+        esProyectoEquipo: !!e.teamId
       });
       delete item._ref;
+      delete item.teamId;
+      delete item.activityKey;
+      delete item.fileId;
       return item;
     })
     .sort((a, b) => b.enviado.localeCompare(a.enviado));
@@ -3168,6 +3448,7 @@ function listEvidence_(params) {
 function reviewEvidence_(params) {
   const evidence = evidenceRows_().find(e => e.id === cleanText_(params.id));
   if (!evidence) throw new Error("La evidencia ya no existe.");
+  if (evidence.teamId) throw new Error("La evidencia de proyecto no se califica desde esta sección.");
 
   const estado = cleanText_(params.estado);
   if (!EVIDENCE_STATES.includes(estado)) throw new Error("Estado inválido.");
@@ -3193,6 +3474,32 @@ function reviewEvidence_(params) {
 
   Db.update(WEB.EVIDENCE, row);
   return { idCurso: evidence.idCurso, message: estado === "Aplicada" ? "Puntos aplicados ✅ El alumno ya lo ve en su calificación." : `Evidencia marcada como ${estado}.` };
+}
+
+function deleteEvidence_(params) {
+  const evidence = evidenceRows_().find(e => e.id === cleanText_(params.id));
+  if (!evidence) throw new Error("La evidencia ya fue eliminada.");
+
+  const driveMatch = evidence.url.match(/^https?:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
+  const driveId = evidence.fileId || (driveMatch ? driveMatch[1] : "");
+  if (driveId) {
+    const file = DriveApp.getFileById(driveId);
+    if (!file.isTrashed()) {
+      const parents = file.getParents();
+      const folderId = evidenceFolder_().getId();
+      let belongsToEvidenceFolder = false;
+      while (parents.hasNext()) {
+        if (parents.next().getId() === folderId) belongsToEvidenceFolder = true;
+      }
+      if (!belongsToEvidenceFolder) throw new Error("El archivo no está en la carpeta de evidencias; no se eliminó.");
+      file.setTrashed(true);
+    }
+  }
+
+  const table = Db.read(WEB.EVIDENCE);
+  table.sheet.deleteRow(evidence._ref._row);
+  delete Db._cache[WEB.EVIDENCE.name];
+  return { idCurso: evidence.idCurso, message: "Evidencia eliminada. El alumno puede subir un nuevo PDF." };
 }
 
 
@@ -3248,11 +3555,13 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
       rubros: p.rubros,
       abierto: p.abierto,
       team: team ? {
+        id: team.id,
         nombre: team.nombre,
         members: team.members.map(c => ({ cuenta: c, nombre: names[c] || "" })),
         stars: team.eval ? team.eval.stars : null,
         observaciones: team.eval ? team.eval.observaciones : "",
-        calificacion: team.calificacion
+        calificacion: team.calificacion,
+        evidence: projectEvidenceForTeam_(team.id, admin)
       } : null
     };
   });
@@ -3398,7 +3707,8 @@ function groupData_(params) {
           members: t.members.map(c => ({ cuenta: c, nombre: names[c] || "" })),
           stars: t.eval ? t.eval.stars : {},
           observaciones: t.eval ? t.eval.observaciones : "",
-          calificacion: t.calificacion
+          calificacion: t.calificacion,
+          evidence: projectEvidenceForTeam_(t.id, true)
         }))
         .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }))
     }))
