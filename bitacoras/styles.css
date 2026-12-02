@@ -524,9 +524,30 @@ body {
 }
 .modal-fallback-visible .modal-dialog { margin: 0 auto; }
 
+.sesion-activa {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+.login-panel {
+  width: min(100%, 430px);
+  margin: 48px auto;
+  padding: 28px;
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(31, 41, 55, .07);
+}
+.login-panel h2 { margin: 0 0 8px; }
+.login-panel > p { color: #687386; margin-bottom: 22px; }
+.login-form .alert { margin-bottom: 16px; }
+
 @media (max-width: 720px) {
   .contenedor { padding-right: 14px; padding-left: 14px; }
   .tabs { gap: 2px; }
   .tab-boton { padding: 9px 11px; }
   .tabla-minutas td { max-width: 250px; }
+  .sesion-activa { justify-content: space-between; }
 }
