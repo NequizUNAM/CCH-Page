@@ -5,12 +5,13 @@
  * NO pide login, NO crea, NO modifica y NO borra nada en Drive.
  *
  * Estructura que lee (ya existe en Drive; no se toca):
- *   Bitacoras/
- *     config-ciclo.json
- *     INDICE-bitacoras.json
- *     Proyectos/<folio>-<slug>/
- *       bitacora.json, ficha.md, plantilla-sesion.json,
- *       formato-exportacion.json, Evidencias/, anexos/
+ *   Muse/
+ *     0047.- minutas[!]/
+ *       config-ciclo.json
+ *       INDICE-bitacoras.json
+ *       Proyectos/<folio>-<slug>/
+ *         bitacora.json, ficha.md, plantilla-sesion.json,
+ *         formato-exportacion.json, Evidencias/, anexos/
  *
  * Rutas (parámetro action):
  *   ?action=indice
@@ -22,18 +23,19 @@
  *       listado real de archivos de Evidencias/ y anexos/.
  *
  * Resolución de carpetas (el sistema NO tolera renombrar carpetas):
- *   - La raíz se busca por NOMBRE "Bitacoras" (DriveApp.getFoldersByName).
+ *   - La carpeta de datos se busca como hija de "Muse" con el nombre
+ *     exacto "0047.- minutas[!]".
  *   - Cada proyecto se busca por drive_folder_id del índice cuando
  *     existe; si no, por el último segmento de drive_folder
  *     (ej. "20271-02") dentro de la subcarpeta Proyectos/.
  *
- * Despliegue: proyecto Apps Script NUEVO e independiente del backend
- * de escritura. Desplegar como Web App: "Ejecutar como: Yo" y
- * "Quién tiene acceso: Cualquiera". La URL /exec resultante va en
- * env.js del visor (ver README.md).
+ * Despliegue: proyecto Apps Script de Minutas. Desplegar como Web App:
+ * "Ejecutar como: Yo" y "Quién tiene acceso: Cualquiera". La URL /exec
+ * resultante va en env.js del visor (ver README.md).
  */
 
-var ROOT_FOLDER_NAME = 'Bitacoras';
+var DRIVE_PARENT_FOLDER_NAME = 'Muse';
+var ROOT_FOLDER_NAME = '0047.- minutas[!]';
 var INDICE_NOMBRE = 'INDICE-bitacoras.json';
 var CONFIG_CICLO_NOMBRE = 'config-ciclo.json';
 var BITACORA_NOMBRE = 'bitacora.json';
@@ -75,10 +77,25 @@ function jsonOut_(obj) {
 /* Acceso a Drive (solo lectura)                                       */
 /* ------------------------------------------------------------------ */
 
-/** Carpeta raíz Bitacoras/ buscada por NOMBRE, o null si no existe. */
+/**
+ * Carpeta de datos Muse/0047.- minutas[!], o null si no existe.
+ * Falla explícitamente si hay más de una ruta con ese nombre para no
+ * servir accidentalmente datos de otra carpeta.
+ */
 function getRootFolder_() {
-  var carpetas = DriveApp.getFoldersByName(ROOT_FOLDER_NAME);
-  return carpetas.hasNext() ? carpetas.next() : null;
+  var padres = DriveApp.getFoldersByName(DRIVE_PARENT_FOLDER_NAME);
+  var coincidencias = [];
+  while (padres.hasNext()) {
+    var padre = padres.next();
+    var carpetas = padre.getFoldersByName(ROOT_FOLDER_NAME);
+    while (carpetas.hasNext()) coincidencias.push(carpetas.next());
+  }
+  if (coincidencias.length > 1) {
+    throw new Error('Hay más de una carpeta "' + ROOT_FOLDER_NAME +
+      '" dentro de carpetas "' + DRIVE_PARENT_FOLDER_NAME +
+      '"; no se puede elegir la ubicación de datos con seguridad.');
+  }
+  return coincidencias.length ? coincidencias[0] : null;
 }
 
 /** Primera carpeta con ese nombre dentro de `padre`, o null. */
@@ -156,7 +173,8 @@ function listarArchivos_(carpeta) {
 function leerIndiceVivo_() {
   var root = getRootFolder_();
   if (!root) {
-    throw new Error('No se encontró la carpeta raíz "Bitacoras" en Drive.');
+    throw new Error('No se encontró la carpeta "' + DRIVE_PARENT_FOLDER_NAME +
+      '/' + ROOT_FOLDER_NAME + '" en Drive.');
   }
   var indice = leerJSON_(root, INDICE_NOMBRE);
   if (!indice || !indice.proyectos) {
@@ -178,7 +196,8 @@ function esActivo_(proyecto) {
 }
 
 /**
- * Último segmento de una ruta tipo "Bitacoras/Proyectos/20271-02/".
+ * Último segmento de una ruta tipo
+ * "Muse/0047.- minutas[!]/Proyectos/20271-02/".
  * Es el folio de la carpeta del proyecto (ej. "20271-02",
  * "20271-06-RtiConsejo2026").
  */

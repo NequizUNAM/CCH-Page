@@ -28,46 +28,48 @@ visor/
 ## Datos que consume (estructura real en Drive)
 
 ```
-Bitacoras/                                  (carpeta raíz, por nombre)
-├── config-ciclo.json                       (ciclo vigente, folios)
-├── INDICE-bitacoras.json                   (proyectos activos en vivo)
-└── Proyectos/<folio>-<slug>/              (ej. 20271-02, 20271-06-RtiConsejo2026)
-    ├── bitacora.json                       (sesiones, pendientes, hitos, puntaje)
-    ├── ficha.md
-    ├── plantilla-sesion.json
-    ├── formato-exportacion.json
-    ├── Evidencias/                         (archivos vinculados a sesiones)
-    └── anexos/                             (material general del proyecto)
+Muse/
+└── 0047.- minutas[!]/
+    ├── config-ciclo.json                   (ciclo vigente, folios)
+    ├── INDICE-bitacoras.json               (proyectos activos en vivo)
+    └── Proyectos/<folio>-<slug>/           (ej. 20271-02)
+        ├── bitacora.json                   (sesiones, pendientes, hitos, puntaje)
+        ├── ficha.md
+        ├── plantilla-sesion.json
+        ├── formato-exportacion.json
+        ├── Evidencias/                     (archivos vinculados a sesiones)
+        └── anexos/                         (material general del proyecto)
 ```
 
-El backend resuelve la raíz **por nombre** (`Bitacoras`) y cada proyecto
-por su `drive_folder_id` del índice (con respaldo al nombre de carpeta
-del último segmento de `drive_folder`).
+La carpeta `Bitacoras` ya no se usa. El backend resuelve la carpeta de
+datos únicamente en `Muse/0047.- minutas[!]`; el índice y `config-ciclo.json`
+deben estar dentro de esa carpeta. Cada proyecto se busca por su
+`drive_folder_id` del índice o, como respaldo, por el nombre indicado
+en el último segmento de `drive_folder`.
 
-> ⚠️ **REGLA: no renombrar carpetas en Drive.** El backend desplegado
-> (también el de escritura) resuelve carpetas **por nombre, no por ID**.
-> Comprobado el 2026-12-01: renombrar `20271-02` a `20271-02 [!]` rompió
-> `leerProyecto` y hubo que revertirlo de inmediato. La marca visual
-> `[!]` de "no borrar" **no** se aplica a la carpeta `Bitacoras` ni a
-> sus proyectos; solo a la raíz del espejo `Muse` y a las subcarpetas
-> que Nequiz designe.
+> **No renombrar `Muse/0047.- minutas[!]` ni las carpetas de proyecto.**
+> El backend depende del nombre exacto de la carpeta de datos y de los
+> nombres de proyecto del índice. Si se encuentra más de una carpeta
+> con ese nombre dentro de carpetas `Muse`, el backend falla de forma
+> explícita en lugar de escoger una al azar.
 
 ## Despliegue paso a paso
 
-### 1. Backend (Google Apps Script — proyecto NUEVO e independiente)
+### 1. Backend (Google Apps Script)
 
-1. En https://script.google.com crea un **proyecto nuevo** (no reutilices
-   el proyecto del backend de escritura; este es solo lectura).
-2. Pega el contenido completo de `Code.gs` y guarda.
-3. **Desplegar → Nueva implementación → Web app** con:
+El código `Code.gs` se despliega en el proyecto Apps Script de Minutas.
+Actualiza ahí el contenido con esta versión y crea una nueva versión de
+la implementación existente (el visor es de solo lectura y no se debe
+mezclar con el backend de escritura).
+
+Configura la implementación como Web App con:
    - **Ejecutar como:** Yo (tu cuenta).
    - **Quién tiene acceso:** Cualquiera.
-4. Copia la URL `/exec` resultante (termina en `/exec`).
+Conserva y verifica la URL `/exec` de esa implementación.
 
 > No hay `doPost`, no hay login y no hay escrituras en este backend.
-> Si más adelante se publica una nueva versión del código, hay que
-> crear una **nueva implementación** (o actualizar la existente) y
-> verificar que la URL `/exec` siga siendo la misma.
+> Si se actualiza el código, publica una nueva versión de la
+> implementación y verifica que la URL `/exec` siga siendo la misma.
 >
 > **Privacidad:** si se configura el acceso para cualquiera, cualquiera
 > que tenga la URL podrá consultar los datos que devuelve el visor,
@@ -79,7 +81,7 @@ del último segmento de `drive_folder`).
 1. Configura `API_URL` en `env.js` con la URL `/exec` del Web App.
    La configuración actual se comparte con la APK; si cambia el
    despliegue, actualiza este archivo y reconstruye ambas versiones.
-2. Sube toda la carpeta `visor/` al repositorio de GitHub Pages
+2. Publica los archivos del visor de esta carpeta en GitHub Pages
    (Nequiz configura GitHub él mismo).
 3. Abre la página publicada. Si el API no responde o `env.js` sigue
    con el placeholder, la página muestra el mensaje de error en
@@ -179,5 +181,8 @@ nunca se guarda HTML.
 1. Confirmar que el Web App esté desplegado con los permisos de acceso
    previstos y que `?action=indice` devuelva JSON, no la pantalla de
    inicio de sesión.
-2. Publicar la carpeta en GitHub Pages y generar una APK para verificar
+2. Actualizar la implementación existente de Apps Script con este
+   `Code.gs` y comprobar que `?action=indice` devuelve JSON desde la
+   carpeta `Muse/0047.- minutas[!]`.
+3. Publicar la carpeta en GitHub Pages y generar una APK para verificar
    el acceso real desde web y Android.
