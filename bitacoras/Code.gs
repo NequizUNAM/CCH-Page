@@ -1,17 +1,25 @@
 /**
- * Code.gs — Backend de SOLO LECTURA del Visor del Módulo Minutas.
+ * Code.gs — Backend del Visor del Módulo Minutas.
  *
- * Web App de Google Apps Script con un único doGet(e). NO tiene doPost,
- * NO pide login, NO crea, NO modifica y NO borra nada en Drive.
+ * Web App de Google Apps Script. GET consulta el índice y las minutas;
+ * POST permite a editores autorizados actualizar campos de sesiones y
+ * pendientes. No crea ni borra archivos.
  *
  * Estructura que lee (ya existe en Drive; no se toca):
- *   Muse/
- *     0047.- minutas[!]/
- *       config-ciclo.json
- *       INDICE-bitacoras.json
- *       Proyectos/<folio>-<slug>/
- *         bitacora.json, ficha.md, plantilla-sesion.json,
- *         formato-exportacion.json, Evidencias/, anexos/
+ *   Muse [!]/0001.- minutas/      (carpeta del módulo, espejo de
+ *                                  workspace/your_files/0001.- minutas/)
+ *     config-ciclo.json
+ *     INDICE-bitacoras.json
+ *   Muse [!]/0048.- proyecto-siladin-amor/minutas/
+ *     bitacora.json, ficha.md, plantilla-sesion.json,
+ *     formato-exportacion.json, Evidencias/, anexos/
+ *   (igual para 0046, 0049, 0050, 0051, 0052)
+ *
+ * NOTA 2026-12-01: la raíz anterior "Bitacoras" quedó RETIRADA por
+ * orden de Nequiz (se eliminará de Drive). El visor ya NO la usa:
+ * lee el índice desde el espejo "Muse" (carpeta 0001) y cada
+ * proyecto desde su subcarpeta `minutas/` dentro de su directorio
+ * NNNN, por ID (Opción C, 2026-12-01).
  *
  * Rutas (parámetro action):
  *   ?action=indice
@@ -21,28 +29,40 @@
  *   ?action=proyecto&slug=<slug>
  *       Devuelve bitacora.json completo, el texto de ficha.md y el
  *       listado real de archivos de Evidencias/ y anexos/.
+ *   ?action=documentos&slug=<slug>
+ *       Devuelve los archivos del directorio del proyecto enlazado
+ *       (NNNN) en el espejo Muse (Opción A: enlace por referencia).
+ *       Lista recursiva (2 niveles, máx. 100 archivos) con nombre,
+ *       ruta, tipo, tamaño y enlaces Ver/Descargar. Sin directorio
+ *       enlazado devuelve documentos vacíos (no es error).
  *
  * Resolución de carpetas (el sistema NO tolera renombrar carpetas):
- *   - La carpeta de datos se busca como hija de "Muse" con el nombre
- *     exacto "0047.- minutas[!]".
- *   - Cada proyecto se busca por drive_folder_id del índice cuando
- *     existe; si no, por el último segmento de drive_folder
- *     (ej. "20271-02") dentro de la subcarpeta Proyectos/.
+ *   - El índice se lee de la carpeta del módulo por ID
+ *     (MODULO_0001_ID; Nequiz la renombró a "0001.- minutas[!]").
+ *   - Cada proyecto se resuelve por `minutas_folder_id` del índice
+ *     (la subcarpeta `minutas/` de su directorio NNNN, por ID).
+ *     Respaldo: carpeta "minutas" dentro del directorio del proyecto
+ *     (`directorio_proyecto.drive_folder_id`).
  *
- * Despliegue: proyecto Apps Script de Minutas. Desplegar como Web App:
- * "Ejecutar como: Yo" y "Quién tiene acceso: Cualquiera". La URL /exec
- * resultante va en env.js del visor (ver README.md).
+ * Acceso: Google OAuth. Desplegar como Web App ejecutando como el
+ * usuario que accede. Lectura requiere identidad Google y edición
+ * requiere además que el email esté en Script Property MINUTAS_EDITORES
+ * y que el usuario tenga permiso de edición en Drive.
  */
 
-var DRIVE_PARENT_FOLDER_NAME = 'Muse';
-var ROOT_FOLDER_NAME = '0047.- minutas[!]';
+// Carpeta raíz del espejo "Muse [!]" en Drive (solo referencia;
+// el visor entra directo a la carpeta del módulo por su ID).
+var MUSE_ROOT_ID = '1EF0wTgohal_UEhMgiq2fG098VGZIuNXQ';
+// Carpeta del módulo Minutas dentro del espejo Muse (antes: raíz
+// "Bitacoras", retirada el 2026-12-01). Por ID porque Nequiz la
+// renombró a "0001.- minutas[!]".
+var MODULO_0001_ID = '1LSfF4qUlhAdctpl_jnLJOWS5KBCNIGmS';
 var INDICE_NOMBRE = 'INDICE-bitacoras.json';
 var CONFIG_CICLO_NOMBRE = 'config-ciclo.json';
 var BITACORA_NOMBRE = 'bitacora.json';
 var FICHA_NOMBRE = 'ficha.md';
 var EVIDENCIAS_NOMBRE = 'Evidencias';
 var ANEXOS_NOMBRE = 'anexos';
-var PROYECTOS_NOMBRE = 'Proyectos';
 
 /* ------------------------------------------------------------------ */
 /* Entrada                                                             */
@@ -50,16 +70,217 @@ var PROYECTOS_NOMBRE = 'Proyectos';
 
 function doGet(e) {
   try {
+    exigirUsuarioGoogle_();
     var params = (e && e.parameter) || {};
     var action = String(params.action || 'indice').toLowerCase();
-
+    var respuesta;
     if (action === 'proyecto') {
-      return jsonOut_(proyecto_(String(params.slug || '')));
+      respuesta = proyecto_(String(params.slug || ''));
+    } else if (action === 'documentos') {
+      respuesta = documentos_(String(params.slug || ''));
+    } else {
+      respuesta = indice_();
     }
-    // Por defecto (y action=indice): índice con contadores.
-    return jsonOut_(indice_());
+    respuesta.csrfToken = obtenerTokenCsrf_();
+    return jsonOut_(respuesta);
   } catch (err) {
     return jsonOut_({ ok: false, error: 'Error del backend: ' + err.message });
+  }
+}
+
+function doPost(e) {
+  try {
+    exigirUsuarioGoogle_();
+    exigirEditorGoogle_();
+    var contenido = e && e.postData && e.postData.contents;
+    if (!contenido) throw new Error('Falta el contenido JSON de la solicitud.');
+    var solicitud;
+    try {
+      solicitud = JSON.parse(contenido);
+    } catch (err) {
+      throw new Error('La solicitud de edición no contiene JSON válido.');
+    }
+    if (!solicitud || solicitud.csrfToken !== obtenerTokenCsrf_()) {
+      throw new Error('La sesión de seguridad expiró. Recarga el proyecto e intenta de nuevo.');
+    }
+    if (solicitud.action !== 'actualizar') {
+      throw new Error('Acción POST no permitida.');
+    }
+    return jsonOut_(actualizarRegistro_(solicitud));
+  } catch (err) {
+    return jsonOut_({ ok: false, error: 'Error del backend: ' + err.message });
+  }
+}
+
+function obtenerTokenCsrf_() {
+  var cache = CacheService.getUserCache();
+  var clave = 'minutas_csrf';
+  var token = cache.get(clave);
+  if (!token) {
+    token = Utilities.getUuid() + Utilities.getUuid();
+    cache.put(clave, token, 21600);
+  }
+  return token;
+}
+
+/**
+ * Confirma que Apps Script reconoce una cuenta Google autenticada.
+ * La autorización real a los datos se completa con los permisos de
+ * Drive del usuario al leer MODULO_0001_ID y las carpetas de proyecto.
+ */
+function exigirUsuarioGoogle_() {
+  var usuario = Session.getActiveUser().getEmail();
+  if (!usuario) {
+    throw new Error('Inicia sesión con una cuenta Google autorizada para consultar Minutas.');
+  }
+}
+
+function usuarioPuedeEditar_() {
+  var usuario = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (!usuario) return false;
+  var editores = PropertiesService.getScriptProperties()
+    .getProperty('MINUTAS_EDITORES') || '';
+  return editores.split(/[,\s;]+/).some(function (email) {
+    return email.trim().toLowerCase() === usuario;
+  });
+}
+
+function exigirEditorGoogle_() {
+  if (!usuarioPuedeEditar_()) {
+    throw new Error('Tu cuenta Google no está autorizada para editar minutas.');
+  }
+}
+
+function hashBitacora_(bitacora) {
+  var bytes = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify(bitacora),
+    Utilities.Charset.UTF_8
+  );
+  return Utilities.base64Encode(bytes);
+}
+
+function validarCampoTexto_(cambios, destino, campo, maximo) {
+  if (!Object.prototype.hasOwnProperty.call(cambios, campo)) return;
+  if (typeof cambios[campo] !== 'string' || cambios[campo].length > maximo) {
+    throw new Error('El campo "' + campo + '" debe ser texto de hasta ' +
+      maximo + ' caracteres.');
+  }
+  destino[campo] = cambios[campo];
+}
+
+function validarCampoFecha_(cambios, destino, campo) {
+  if (!Object.prototype.hasOwnProperty.call(cambios, campo)) return;
+  var valor = cambios[campo];
+  var partes = typeof valor === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor) : null;
+  if (valor !== '' && !partes) {
+    throw new Error('El campo "' + campo + '" debe ser una fecha válida.');
+  }
+  if (partes) {
+    var fecha = new Date(Date.UTC(
+      Number(partes[1]), Number(partes[2]) - 1, Number(partes[3])
+    ));
+    if (fecha.getUTCFullYear() !== Number(partes[1]) ||
+        fecha.getUTCMonth() !== Number(partes[2]) - 1 ||
+        fecha.getUTCDate() !== Number(partes[3])) {
+      throw new Error('El campo "' + campo + '" debe ser una fecha válida.');
+    }
+  }
+  destino[campo] = valor;
+}
+
+function aplicarCambios_(registro, entidad, cambios) {
+  var campos = entidad === 'sesion'
+    ? ['titulo', 'fecha', 'tipo', 'texto']
+    : ['texto', 'responsable', 'fecha_compromiso', 'estado', 'prioridad'];
+  var permitidos = {};
+  campos.forEach(function (campo) { permitidos[campo] = true; });
+  var claves = Object.keys(cambios || {});
+  if (!claves.length) throw new Error('No hay cambios para guardar.');
+  claves.forEach(function (campo) {
+    if (!permitidos[campo]) {
+      throw new Error('No se permite modificar el campo "' + campo + '".');
+    }
+  });
+
+  validarCampoTexto_(cambios, registro, 'titulo', 300);
+  validarCampoTexto_(cambios, registro, 'texto', 100000);
+  validarCampoTexto_(cambios, registro, 'responsable', 300);
+  validarCampoTexto_(cambios, registro, 'prioridad', 100);
+  validarCampoFecha_(cambios, registro, 'fecha');
+  validarCampoFecha_(cambios, registro, 'fecha_compromiso');
+
+  if (Object.prototype.hasOwnProperty.call(cambios, 'tipo')) {
+    if (['reunion', 'sesion', 'avance', 'nota'].indexOf(cambios.tipo) === -1) {
+      throw new Error('El tipo de minuta no es válido.');
+    }
+    registro.tipo = cambios.tipo;
+  }
+  if (Object.prototype.hasOwnProperty.call(cambios, 'estado')) {
+    if (['Pendiente', 'Cerrado'].indexOf(cambios.estado) === -1) {
+      throw new Error('El estado del pendiente no es válido.');
+    }
+    registro.estado = cambios.estado;
+  }
+}
+
+function actualizarRegistro_(solicitud) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('Hay otra actualización en curso. Intenta de nuevo.');
+  }
+  try {
+    var vivo = leerIndiceVivo_();
+    var slug = String(solicitud.slug || '').toLowerCase();
+    var proyectos = vivo.proyectos;
+    var proyecto = null;
+    for (var i = 0; i < proyectos.length; i++) {
+      if (String(proyectos[i].slug || '').toLowerCase() === slug) {
+        proyecto = proyectos[i];
+        break;
+      }
+    }
+    if (!proyecto) throw new Error('Proyecto no encontrado.');
+
+    var entidad = solicitud.entidad;
+    if (entidad !== 'sesion' && entidad !== 'pendiente') {
+      throw new Error('Tipo de registro no editable.');
+    }
+    var indice = Number(solicitud.indice);
+    if (!Number.isInteger(indice) || indice < 0) {
+      throw new Error('El índice del registro no es válido.');
+    }
+    var carpeta = carpetaProyecto_(proyecto);
+    if (!carpeta) throw new Error('No se encontró la carpeta de minutas.');
+    var archivo = buscarArchivo_(carpeta, BITACORA_NOMBRE);
+    if (!archivo) throw new Error('No se encontró bitacora.json.');
+
+    var bitacora = leerJSON_(carpeta, BITACORA_NOMBRE);
+    if (!bitacora) throw new Error('bitacora.json está vacío o no es válido.');
+    if (hashBitacora_(bitacora) !== solicitud.etag) {
+      throw new Error('La bitácora cambió desde que la abriste. Recarga el proyecto antes de guardar.');
+    }
+    var clave = entidad === 'sesion' ? 'sesiones' : 'pendientes';
+    if (!Array.isArray(bitacora[clave]) || indice >= bitacora[clave].length) {
+      throw new Error('El registro ya no existe. Recarga el proyecto.');
+    }
+    var registro = bitacora[clave][indice];
+    if (!registro || typeof registro !== 'object' || Array.isArray(registro)) {
+      throw new Error('El registro de la bitácora no tiene un formato editable.');
+    }
+    if (String(registro.id || '') !== String(solicitud.id || '')) {
+      throw new Error('El registro cambió de posición. Recarga el proyecto.');
+    }
+    aplicarCambios_(registro, entidad, solicitud.cambios || {});
+    bitacora.revision = (Number(bitacora.revision) || 0) + 1;
+    archivo.setContent(JSON.stringify(bitacora, null, 2));
+    return {
+      ok: true,
+      etag: hashBitacora_(bitacora),
+      bitacora: bitacora
+    };
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -74,28 +295,18 @@ function jsonOut_(obj) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Acceso a Drive (solo lectura)                                       */
+/* Acceso a Drive                                                     */
 /* ------------------------------------------------------------------ */
 
-/**
- * Carpeta de datos Muse/0047.- minutas[!], o null si no existe.
- * Falla explícitamente si hay más de una ruta con ese nombre para no
- * servir accidentalmente datos de otra carpeta.
- */
+/** Carpeta del módulo Minutas dentro del espejo Muse, por ID.
+ * (Antes: raíz "Bitacoras" por nombre; retirada el 2026-12-01.) */
 function getRootFolder_() {
-  var padres = DriveApp.getFoldersByName(DRIVE_PARENT_FOLDER_NAME);
-  var coincidencias = [];
-  while (padres.hasNext()) {
-    var padre = padres.next();
-    var carpetas = padre.getFoldersByName(ROOT_FOLDER_NAME);
-    while (carpetas.hasNext()) coincidencias.push(carpetas.next());
+  try {
+    return DriveApp.getFolderById(MODULO_0001_ID);
+  } catch (err) {
+    throw new Error('No se pudo acceder a la carpeta del módulo Minutas. ' +
+      'Verifica MODULO_0001_ID y los permisos de Drive. ' + err.message);
   }
-  if (coincidencias.length > 1) {
-    throw new Error('Hay más de una carpeta "' + ROOT_FOLDER_NAME +
-      '" dentro de carpetas "' + DRIVE_PARENT_FOLDER_NAME +
-      '"; no se puede elegir la ubicación de datos con seguridad.');
-  }
-  return coincidencias.length ? coincidencias[0] : null;
 }
 
 /** Primera carpeta con ese nombre dentro de `padre`, o null. */
@@ -172,15 +383,33 @@ function listarArchivos_(carpeta) {
 /** Lee el índice en vivo desde la raíz. Devuelve {proyectos: [...]}. */
 function leerIndiceVivo_() {
   var root = getRootFolder_();
-  if (!root) {
-    throw new Error('No se encontró la carpeta "' + DRIVE_PARENT_FOLDER_NAME +
-      '/' + ROOT_FOLDER_NAME + '" en Drive.');
+  var archivo = buscarArchivo_(root, INDICE_NOMBRE);
+  if (!archivo) {
+    throw new Error('No se encontró el archivo "' + INDICE_NOMBRE +
+      '" en la carpeta del módulo Minutas.');
   }
-  var indice = leerJSON_(root, INDICE_NOMBRE);
-  if (!indice || !indice.proyectos) {
-    throw new Error('No se pudo leer INDICE-bitacoras.json en la raíz.');
+  var contenido;
+  try {
+    contenido = archivo.getBlob().getDataAsString();
+  } catch (err) {
+    throw new Error('No se pudo leer "' + INDICE_NOMBRE + '" desde Drive. ' +
+      err.message);
   }
-  return { root: root, indice: indice };
+  var indice;
+  try {
+    indice = JSON.parse(contenido);
+  } catch (err) {
+    throw new Error('El archivo "' + INDICE_NOMBRE + '" no contiene JSON válido. ' +
+      err.message);
+  }
+  // El índice real usa la clave "projects" (en inglés); se acepta
+  // "proyectos" como respaldo. Sin arreglo no hay nada que listar.
+  var lista = (indice && (indice.projects || indice.proyectos)) || null;
+  if (!indice || !lista || !Array.isArray(lista)) {
+    throw new Error('El archivo "' + INDICE_NOMBRE +
+      '" debe contener un arreglo "projects" o "proyectos".');
+  }
+  return { root: root, indice: indice, proyectos: lista };
 }
 
 /**
@@ -196,39 +425,29 @@ function esActivo_(proyecto) {
 }
 
 /**
- * Último segmento de una ruta tipo
- * "Muse/0047.- minutas[!]/Proyectos/20271-02/".
- * Es el folio de la carpeta del proyecto (ej. "20271-02",
- * "20271-06-RtiConsejo2026").
+ * Carpeta de minutas de un proyecto del índice (Opción C).
+ * 1) Por minutas_folder_id cuando existe (no depende del nombre).
+ * 2) Respaldo: carpeta "minutas" dentro del directorio del proyecto
+ *    (directorio_proyecto.drive_folder_id).
  */
-function ultimoSegmento_(ruta) {
-  var partes = String(ruta || '').split('/')
-    .filter(function (p) { return p !== ''; });
-  return partes.length ? partes[partes.length - 1] : '';
-}
-
-/**
- * Carpeta de un proyecto del índice.
- * 1) Por drive_folder_id cuando existe (no depende del nombre).
- * 2) Por el último segmento de drive_folder dentro de Proyectos/.
- */
-function carpetaProyecto_(root, proyecto) {
-  if (proyecto.drive_folder_id) {
+function carpetaProyecto_(proyecto) {
+  if (proyecto.minutas_folder_id) {
     try {
-      return DriveApp.getFolderById(proyecto.drive_folder_id);
+      return DriveApp.getFolderById(proyecto.minutas_folder_id);
     } catch (err) {
       // Sigue al respaldo por nombre.
     }
   }
-  var nombreCarpeta = ultimoSegmento_(proyecto.drive_folder) ||
-    ultimoSegmento_(proyecto.bitacora_json) || proyecto.slug;
-  var proyectos = buscarCarpeta_(root, PROYECTOS_NOMBRE);
-  var carpeta = proyectos ? buscarCarpeta_(proyectos, nombreCarpeta) : null;
-  if (!carpeta) {
-    // Respaldo final: buscar la carpeta directamente bajo la raíz.
-    carpeta = buscarCarpeta_(root, nombreCarpeta);
+  var dir = proyecto.directorio_proyecto || null;
+  if (dir && dir.drive_folder_id) {
+    try {
+      var carpetaDir = DriveApp.getFolderById(dir.drive_folder_id);
+      return buscarCarpeta_(carpetaDir, 'minutas');
+    } catch (err) {
+      return null;
+    }
   }
-  return carpeta;
+  return null;
 }
 
 /**
@@ -274,13 +493,13 @@ function indice_() {
 
   var config = leerJSON_(root, CONFIG_CICLO_NOMBRE) || {};
   var proyectos = [];
-  var lista = indice.proyectos || [];
+  var lista = vivo.proyectos || [];
 
   for (var i = 0; i < lista.length; i++) {
     var p = lista[i];
     if (!esActivo_(p)) continue;
     var cont = { sesiones: 0, pendientesAbiertos: 0, hitos: 0 };
-    var carpeta = carpetaProyecto_(root, p);
+    var carpeta = carpetaProyecto_(p);
     if (carpeta) {
       cont = contadores_(leerJSON_(carpeta, BITACORA_NOMBRE));
     }
@@ -290,7 +509,8 @@ function indice_() {
       nombre: p.nombre || p.slug || '',
       color: p.color || '#002663',
       estado: p.estado || 'Activo',
-      folio: ultimoSegmento_(p.drive_folder) || '',
+      folio: p.folio || '',
+      directorio_proyecto: (p.directorio_proyecto && p.directorio_proyecto.nombre) || '',
       sesiones: cont.sesiones,
       pendientesAbiertos: cont.pendientesAbiertos,
       hitos: cont.hitos
@@ -316,7 +536,7 @@ function proyecto_(slug) {
   }
   var vivo = leerIndiceVivo_();
   var root = vivo.root;
-  var lista = vivo.indice.proyectos || [];
+  var lista = vivo.proyectos || [];
   var proyecto = null;
   for (var i = 0; i < lista.length; i++) {
     if (String(lista[i].slug || '').toLowerCase() === slug.toLowerCase()) {
@@ -328,11 +548,11 @@ function proyecto_(slug) {
     return { ok: false, error: 'Proyecto no encontrado: ' + slug };
   }
 
-  var carpeta = carpetaProyecto_(root, proyecto);
+  var carpeta = carpetaProyecto_(proyecto);
   if (!carpeta) {
     return {
       ok: false,
-      error: 'No se encontró la carpeta del proyecto ' + slug + ' en Drive.'
+      error: 'No se encontró la carpeta de minutas del proyecto ' + slug + ' en Drive.'
     };
   }
 
@@ -352,11 +572,120 @@ function proyecto_(slug) {
       nombre: proyecto.nombre || proyecto.slug || '',
       color: proyecto.color || '#002663',
       estado: proyecto.estado || 'Activo',
-      folio: ultimoSegmento_(proyecto.drive_folder) || ''
+      folio: proyecto.folio || '',
+      directorio_proyecto: proyecto.directorio_proyecto || null
     },
+    etag: hashBitacora_(bitacora),
+    puedeEditar: usuarioPuedeEditar_(),
     bitacora: bitacora,
     ficha: leerTexto_(carpeta, FICHA_NOMBRE),
     evidencias: listarArchivos_(buscarCarpeta_(carpeta, EVIDENCIAS_NOMBRE)),
     anexos: listarArchivos_(buscarCarpeta_(carpeta, ANEXOS_NOMBRE))
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Documentos del proyecto (Opción A: enlace por referencia)           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Lista los archivos de una carpeta y sus subcarpetas (hasta 2 niveles
+ * de profundidad, máximo 100 archivos). Cada entrada: id, nombre, ruta
+ * (relativa a la carpeta del proyecto), mimeType, tamano, url, descarga.
+ * Solo lectura; no muestra vistas previas de Word/Excel, solo enlaces.
+ */
+function listarDocumentos_(carpeta, prefijo, profundidad, tope) {
+  var lista = [];
+  if (!carpeta || profundidad > 2 || tope.cont >= 100) return lista;
+  var archivos = carpeta.getFiles();
+  while (archivos.hasNext() && tope.cont < 100) {
+    var f = archivos.next();
+    var id = f.getId();
+    var mime = f.getMimeType() || '';
+    lista.push({
+      id: id,
+      nombre: f.getName(),
+      ruta: prefijo ? prefijo + '/' + f.getName() : f.getName(),
+      mimeType: mime,
+      tamano: f.getSize(),
+      url: 'https://drive.google.com/file/d/' + id + '/view',
+      descarga: 'https://drive.google.com/uc?export=download&id=' + id
+    });
+    tope.cont++;
+  }
+  var subcarpetas = carpeta.getFolders();
+  while (subcarpetas.hasNext() && tope.cont < 100) {
+    var sub = subcarpetas.next();
+    var subPrefijo = prefijo ? prefijo + '/' + sub.getName() : sub.getName();
+    var dentro = listarDocumentos_(sub, subPrefijo, profundidad + 1, tope);
+    for (var i = 0; i < dentro.length; i++) lista.push(dentro[i]);
+  }
+  return lista;
+}
+
+/**
+ * action=documentos&slug=<slug> — archivos del directorio del proyecto
+ * enlazado (NNNN) en el espejo Muse. Si el proyecto no tiene directorio
+ * enlazado, devuelve documentos vacíos (no es error).
+ */
+function documentos_(slug) {
+  if (!slug) {
+    return { ok: false, error: 'Falta el parámetro slug.' };
+  }
+  var vivo = leerIndiceVivo_();
+  var lista = vivo.proyectos || [];
+  var proyecto = null;
+  for (var i = 0; i < lista.length; i++) {
+    if (String(lista[i].slug || '').toLowerCase() === slug.toLowerCase()) {
+      proyecto = lista[i];
+      break;
+    }
+  }
+  if (!proyecto) {
+    return { ok: false, error: 'Proyecto no encontrado: ' + slug };
+  }
+
+  var dir = proyecto.directorio_proyecto || null;
+  if (!dir || !dir.drive_folder_id) {
+    return {
+      ok: true,
+      proyecto: {
+        slug: proyecto.slug || '',
+        nombre: proyecto.nombre || proyecto.slug || '',
+        folio: proyecto.folio || ''
+      },
+      directorio: null,
+      documentos: []
+    };
+  }
+
+  var carpeta = null;
+  try {
+    carpeta = DriveApp.getFolderById(dir.drive_folder_id);
+  } catch (err) {
+    carpeta = null;
+  }
+  if (!carpeta) {
+    return { ok: false, error: 'No se encontró el directorio del proyecto en Drive.' };
+  }
+
+  var docs = listarDocumentos_(carpeta, '', 0, { cont: 0 });
+  docs.sort(function (a, b) {
+    return a.ruta < b.ruta ? -1 : (a.ruta > b.ruta ? 1 : 0);
+  });
+
+  return {
+    ok: true,
+    proyecto: {
+      slug: proyecto.slug || '',
+      nombre: proyecto.nombre || proyecto.slug || '',
+      folio: proyecto.folio || ''
+    },
+    directorio: {
+      numero: dir.numero || '',
+      nombre: dir.nombre || '',
+      url: 'https://drive.google.com/drive/folders/' + dir.drive_folder_id
+    },
+    documentos: docs
   };
 }

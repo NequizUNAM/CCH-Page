@@ -1,13 +1,13 @@
 # Visor del Módulo Minutas (antes Bitácoras)
 
-Página web **de solo lectura** para consultar las minutas del Módulo
-Minutas: proyectos, sesiones, pendientes, hitos, evidencias y anexos.
-Los datos se leen **en vivo desde Google Drive** a través de un Web App
-de Google Apps Script (`Code.gs`) en modo `doGet`. Nada se crea,
-modifica ni borra desde este visor.
+Página para consultar minutas, sesiones, pendientes, hitos, evidencias
+y anexos en vivo desde Google Drive. Los editores autorizados pueden
+actualizar sesiones y pendientes existentes desde un modal; no se crean
+ni eliminan registros.
 
 - Fondo blanco `#FFFFFF`, azul UNAM `#002663` y dorado `#B59410`.
-- HTML5 + CSS3 + JavaScript puro. **Cero librerías, frameworks o CDN.**
+- Bootstrap 5 para componentes y estilos, JsRender para la tabla con
+  render alternativo escapado, y CSS/JavaScript propios.
 - Los colores de cada proyecto vienen del índice en vivo
   (`INDICE-bitacoras.json` en Drive); el visor no inventa colores.
 
@@ -15,7 +15,7 @@ modifica ni borra desde este visor.
 
 ```
 visor/
-├── Code.gs          # Backend de solo lectura (Google Apps Script)
+├── Code.gs          # Backend Apps Script con lectura y edición autenticadas
 ├── index.html       # Estructura de la página
 ├── styles.css       # Estilos (blanco UNAM, responsivo, @media print)
 ├── renderizador.js  # Funciones puras: Markdown simple → HTML seguro
@@ -28,53 +28,69 @@ visor/
 ## Datos que consume (estructura real en Drive)
 
 ```
-Muse/
-└── 0047.- minutas[!]/
-    ├── config-ciclo.json                   (ciclo vigente, folios)
-    ├── INDICE-bitacoras.json               (proyectos activos en vivo)
-    └── Proyectos/<folio>-<slug>/           (ej. 20271-02)
-        ├── bitacora.json                   (sesiones, pendientes, hitos, puntaje)
-        ├── ficha.md
-        ├── plantilla-sesion.json
-        ├── formato-exportacion.json
-        ├── Evidencias/                     (archivos vinculados a sesiones)
-        └── anexos/                         (material general del proyecto)
+Muse [!]/
+├── 0001.- minutas[!]/                      (MODULO_0001_ID)
+│   ├── config-ciclo.json
+│   └── INDICE-bitacoras.json               (fuente del índice)
+├── 0048.- proyecto-siladin-amor/
+│   └── minutas/                            (minutas_folder_id)
+│       ├── bitacora.json
+│       ├── ficha.md
+│       ├── Evidencias/
+│       └── anexos/
+└── ... directorios de proyecto (0046–0052)
 ```
 
-La carpeta `Bitacoras` ya no se usa. El backend resuelve la carpeta de
-datos únicamente en `Muse/0047.- minutas[!]`; el índice y `config-ciclo.json`
-deben estar dentro de esa carpeta. Cada proyecto se busca por su
-`drive_folder_id` del índice o, como respaldo, por el nombre indicado
-en el último segmento de `drive_folder`.
+La antigua carpeta `Bitacoras` ya no se usa. El backend obtiene la
+carpeta del módulo con el ID fijado en `MODULO_0001_ID`, y obtiene cada
+carpeta `minutas/` por el campo `minutas_folder_id` del índice. Como
+respaldo, busca una subcarpeta `minutas` bajo el ID de
+`directorio_proyecto.drive_folder_id`. El endpoint `documentos` lista
+archivos del directorio enlazado y dos niveles de subcarpetas, hasta
+100 archivos. No usa los respaldos históricos ni la hoja de cálculo.
 
-> **No renombrar `Muse/0047.- minutas[!]` ni las carpetas de proyecto.**
-> El backend depende del nombre exacto de la carpeta de datos y de los
-> nombres de proyecto del índice. Si se encuentra más de una carpeta
-> con ese nombre dentro de carpetas `Muse`, el backend falla de forma
-> explícita en lugar de escoger una al azar.
+Los IDs de `MODULO_0001_ID` y los campos de ID del índice deben
+corresponder a carpetas accesibles para la cuenta que ejecuta el Web
+App. El acceso a las carpetas de proyecto no depende de sus nombres
+cuando el índice contiene los IDs vigentes.
+
+Si el ID del módulo no es accesible, el JSON de error indica revisar
+`MODULO_0001_ID` y los permisos de Drive. Si el índice falta, contiene
+JSON inválido o carece de un arreglo `projects` o `proyectos`, el
+backend devuelve un error diferenciado.
 
 ## Despliegue paso a paso
 
 ### 1. Backend (Google Apps Script)
 
-El código `Code.gs` se despliega en el proyecto Apps Script de Minutas.
-Actualiza ahí el contenido con esta versión y crea una nueva versión de
-la implementación existente (el visor es de solo lectura y no se debe
-mezclar con el backend de escritura).
+El código `Code.gs` exige identidad Google para leer. La edición además
+requiere una lista explícita de editores.
 
-Configura la implementación como Web App con:
-   - **Ejecutar como:** Yo (tu cuenta).
-   - **Quién tiene acceso:** Cualquiera.
-Conserva y verifica la URL `/exec` de esa implementación.
+1. En **Configuración del proyecto → Propiedades del script**, crea
+   `MINUTAS_EDITORES` con las direcciones autorizadas separadas por
+   coma. No guardes esa lista en `env.js` ni en el HTML.
+2. Despliega como Web App con:
 
-> No hay `doPost`, no hay login y no hay escrituras en este backend.
-> Si se actualiza el código, publica una nueva versión de la
-> implementación y verifica que la URL `/exec` siga siendo la misma.
+- **Ejecutar como:** Usuario que accede a la aplicación.
+- **Quién tiene acceso:** usuarios con cuenta Google (o limita al
+  dominio permitido, si la opción está disponible).
+
+Comparte la carpeta del módulo con los lectores y las carpetas `minutas`
+con los editores autorizados. Cada usuario deberá iniciar sesión con
+Google y autorizar el acceso de Apps Script a Drive. Conserva la URL
+`/exec` y publica una nueva versión al cambiar `Code.gs`.
+
+> `doPost` solo acepta cambios permitidos en sesiones y pendientes,
+> exige que el email esté en `MINUTAS_EDITORES` y usa bloqueo más una
+> huella de la bitácora para evitar pisar cambios concurrentes.
+> Para confirmar que está desplegada esta versión, `action=proyecto`
+> debe incluir `etag`, `csrfToken` y `puedeEditar` (booleano). Si falta
+> alguno, la interfaz avisa y mantiene el proyecto en modo de solo lectura.
 >
-> **Privacidad:** si se configura el acceso para cualquiera, cualquiera
-> que tenga la URL podrá consultar los datos que devuelve el visor,
-> incluidos nombres, minutas y enlaces a archivos. Publica solo datos
-> cuya lectura anónima esté autorizada.
+> **Privacidad:** no configures el Web App como anónimo ni compartas
+> las carpetas de Drive con acceso público. La lista de editores no
+> reemplaza los permisos de Drive: el usuario también debe poder editar
+> `bitacora.json`.
 
 ### 2. Frontend (GitHub Pages)
 
@@ -95,16 +111,28 @@ genera `dist/bitacoras/`, por lo que web y Android usan el mismo
 frontend y endpoint. Después, sincroniza y compila Android con
 `npm run android:sync` o `npm run android:apk`.
 
-El endpoint debe responder JSON sin redirigir a una página de inicio
-de sesión. Si aparece ese aviso, revisa el acceso configurado en la
-implementación de Apps Script; el frontend no puede cambiar permisos
-del servidor.
+El navegador debe tener una sesión Google autorizada para el endpoint.
+Si el acceso funciona en web pero no en la APK, la vista WebView puede
+no completar el inicio de sesión Google embebido; en ese caso se
+necesita abrir la autenticación en el navegador del sistema o integrar
+un flujo OAuth nativo antes de considerar validada la APK.
 
 ## Funcionalidad
 
+- **Minutas:** vista inicial en tabla, alternable a tarjetas; filtros,
+  búsqueda y orden cronológico funcionan en ambas vistas. Al abrir un
+  registro se muestra un modal. Los editores autorizados pueden cambiar
+  título, fecha, tipo y texto.
+- **Pendientes:** editores autorizados pueden cambiar texto,
+  responsable, fecha compromiso, estado y prioridad desde un modal.
+- **Carga:** indicador al cambiar de proyecto o sección y estado de
+  guardado en el modal.
 - **Panel de proyectos:** tarjeta por proyecto activo con folio,
   hashtag, nombre, franja con su color y contadores (minutas,
   pendientes abiertos, hitos). Clic → carga el proyecto.
+- **Documentos del proyecto (API):** la acción `?action=documentos&slug=...`
+  devuelve enlaces a los archivos del directorio enlazado. La interfaz
+  actual no consume todavía esta acción.
 - **Minutas:** línea de tiempo ordenable (más reciente / más antigua),
   buscador por texto o fecha, filtro por tipo (📋 Reunión, 💬 Sesión,
   📈 Avance, 📝 Nota). Cada sesión muestra solo los metadatos no
@@ -168,9 +196,14 @@ nunca se guarda HTML.
   sesiones completas: el backend anterior tuvo fallos de respuesta
   truncada con payloads grandes.
 
-## Verificación realizada
+## Verificación
 
-- `node --check` en `renderizador.js`, `app.js` y `Code.gs`.
+- Sintaxis de `renderizador.js` y `app.js` con `node --check`; para
+  `Code.gs`, parseo JavaScript con `new Function(...)` (Node no acepta
+  `.gs` directamente en `node --check`).
+- Pruebas simuladas de autorización y operaciones GET/POST con un
+  usuario editor y archivos Drive falsos. Falta validar en navegador
+  real el login Google, los permisos del Web App y el guardado en Drive.
 - Prueba en Node del renderizador con el `bitacora.json` real de
   SILADIN (`20271-02 Proyecto SILADIN Amor`) y su `ficha.md` real:
   el HTML resultante contiene los acuerdos y las viñetas, y un texto
@@ -178,11 +211,8 @@ nunca se guarda HTML.
 
 ## Pendiente del lado de Nequiz
 
-1. Confirmar que el Web App esté desplegado con los permisos de acceso
-   previstos y que `?action=indice` devuelva JSON, no la pantalla de
-   inicio de sesión.
-2. Actualizar la implementación existente de Apps Script con este
-   `Code.gs` y comprobar que `?action=indice` devuelve JSON desde la
-   carpeta `Muse/0047.- minutas[!]`.
-3. Publicar la carpeta en GitHub Pages y generar una APK para verificar
+1. Actualizar la implementación de Apps Script con este `Code.gs` y
+   comprobar que `?action=indice` devuelve JSON con los cinco proyectos
+   desde los IDs actuales de Drive.
+2. Publicar la carpeta en GitHub Pages y generar una APK para verificar
    el acceso real desde web y Android.

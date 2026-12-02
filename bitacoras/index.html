@@ -4,14 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Minutas — Visor del Módulo Minutas</title>
-<meta name="description" content="Visor de solo lectura del Módulo Minutas (antes Bitácoras): proyectos, sesiones, pendientes, hitos, evidencias y anexos desde Google Drive.">
+<meta name="description" content="Consulta y gestión de minutas, sesiones, pendientes, hitos y evidencias de proyectos.">
+<meta name="theme-color" content="#f6f7f9">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="encabezado">
   <div class="contenedor">
     <h1>Minutas</h1>
-    <p class="subtitulo">Visor de solo lectura del Módulo Minutas (antes Bitácoras)</p>
+    <p class="subtitulo">Consulta y actualiza sesiones y pendientes</p>
     <p class="ciclo" id="ciclo"></p>
   </div>
 </header>
@@ -19,6 +21,10 @@
 <main class="contenedor">
 
   <div id="mensaje" class="mensaje info" hidden></div>
+  <div id="cargador" class="cargador" role="status" aria-live="polite" hidden>
+    <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>
+    <span id="cargador-texto">Cargando…</span>
+  </div>
 
   <section aria-labelledby="titulo-proyectos">
     <h2 id="titulo-proyectos">Proyectos</h2>
@@ -52,6 +58,10 @@
       <div class="barra-herramientas">
         <input type="search" id="buscador" placeholder="Buscar por texto o fecha…" aria-label="Buscar en minutas">
         <button type="button" id="boton-orden" class="boton-secundario">⇅ Más reciente primero</button>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Vista de minutas">
+          <button type="button" class="btn btn-outline-primary activo" id="vista-tabla" data-vista="tabla" aria-pressed="true">Tabla</button>
+          <button type="button" class="btn btn-outline-primary" id="vista-tarjetas" data-vista="tarjetas" aria-pressed="false">Tarjetas</button>
+        </div>
         <span id="resumen-minutas" class="resumen"></span>
       </div>
 
@@ -70,7 +80,13 @@
         <button type="button" id="exportar-pdf" class="boton">PDF (imprimir)</button>
       </div>
 
-      <div id="lista-sesiones"></div>
+      <div id="tabla-sesiones-wrap" class="table-responsive">
+        <table class="table table-hover align-middle tabla-minutas">
+          <thead><tr><th>Fecha</th><th>Tipo</th><th>Minuta</th><th>Sesión</th><th>Acciones</th></tr></thead>
+          <tbody id="tabla-sesiones"></tbody>
+        </table>
+      </div>
+      <div id="lista-sesiones" class="rejilla-sesiones" hidden></div>
     </div>
 
     <!-- Pestaña: Pendientes -->
@@ -103,11 +119,64 @@
 
 <footer class="pie">
   <div class="contenedor">
-    <p>Solo lectura · Los datos se leen en vivo desde Google Drive. Nada se crea, modifica ni borra desde este visor.</p>
+    <p>Los datos se leen desde Google Drive. La edición está disponible para cuentas autorizadas.</p>
   </div>
 </footer>
 
+<div class="modal fade" id="modal-editor" tabindex="-1" aria-labelledby="modal-editor-titulo" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <form class="modal-content" id="form-editor">
+      <div class="modal-header">
+        <div>
+          <p class="text-uppercase small text-secondary mb-1" id="modal-editor-tipo">Edición</p>
+          <h2 class="modal-title fs-5" id="modal-editor-titulo">Editar registro</h2>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div id="campos-sesion">
+          <div class="mb-3"><label class="form-label" for="editar-sesion-titulo">Título</label><input class="form-control" id="editar-sesion-titulo" maxlength="300" required></div>
+          <div class="row g-3 mb-3">
+            <div class="col-sm-6"><label class="form-label" for="editar-sesion-fecha">Fecha</label><input class="form-control" type="date" id="editar-sesion-fecha"></div>
+            <div class="col-sm-6"><label class="form-label" for="editar-sesion-tipo">Tipo</label><select class="form-select" id="editar-sesion-tipo"><option value="reunion">Reunión</option><option value="sesion">Sesión</option><option value="avance">Avance</option><option value="nota">Nota</option></select></div>
+          </div>
+          <div class="mb-3"><label class="form-label" for="editar-sesion-texto">Contenido</label><textarea class="form-control" id="editar-sesion-texto" rows="10"></textarea></div>
+        </div>
+        <div id="campos-pendiente" hidden>
+          <div class="mb-3"><label class="form-label" for="editar-pendiente-texto">Pendiente</label><textarea class="form-control" id="editar-pendiente-texto" rows="4" required></textarea></div>
+          <div class="row g-3">
+            <div class="col-sm-6"><label class="form-label" for="editar-pendiente-responsable">Responsable</label><input class="form-control" id="editar-pendiente-responsable" maxlength="300"></div>
+            <div class="col-sm-6"><label class="form-label" for="editar-pendiente-fecha">Fecha compromiso</label><input class="form-control" type="date" id="editar-pendiente-fecha"></div>
+            <div class="col-sm-6"><label class="form-label" for="editar-pendiente-estado">Estado</label><select class="form-select" id="editar-pendiente-estado"><option value="Pendiente">Pendiente</option><option value="Cerrado">Cerrado</option></select></div>
+            <div class="col-sm-6"><label class="form-label" for="editar-pendiente-prioridad">Prioridad</label><input class="form-control" id="editar-pendiente-prioridad" maxlength="100"></div>
+          </div>
+        </div>
+        <div id="editor-error" class="alert alert-danger mt-3 mb-0" role="alert" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="guardar-registro">Guardar cambios</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script id="plantilla-tabla-minutas" type="text/x-jsrender">
+  {{for sesiones}}
+  <tr>
+    <td class="text-nowrap">{{>fecha}}</td>
+    <td><span class="badge text-bg-light fw-normal">{{>tipo}}</span></td>
+    <td><div class="fw-semibold">{{>titulo}}</div><div class="small text-secondary">{{>resumen}}</div></td>
+    <td>{{>numero}}</td>
+    <td><button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="{{>indice}}">{{>accion}}</button></td>
+  </tr>
+  {{/for}}
+</script>
+
 <script src="env.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsrender/1.0.16/jsrender.min.js"></script>
 <script src="renderizador.js"></script>
 <script src="app.js"></script>
 </body>

@@ -1,5 +1,5 @@
 /**
- * URL del Web App de solo lectura. Se comparte entre web y APK.
+ * URL del Web App de minutas. Se comparte entre web y APK.
  * El endpoint debe permitir el acceso previsto en la implementación
  * de Apps Script; la URL por sí sola no concede acceso.
  */
