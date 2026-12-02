@@ -1,13 +1,12 @@
 /**
- * app.js — Visor del Módulo Minutas (solo lectura).
+ * app.js — Visor y editor del Módulo Minutas.
  *
- * Consume el Web App de solo lectura (Code.gs) con dos rutas:
+ * Consume el Web App (Code.gs) con estas rutas:
  *   ?action=indice            → ciclo + proyectos activos + contadores
  *   ?action=proyecto&slug=... → bitacora.json, ficha.md, Evidencias/, anexos/
+ *   POST actualizar           → edita sesiones o pendientes autorizados
  *
- * No hay escrituras, no hay login. Si env.js sigue con el placeholder
- * o el API no responde, se muestra un mensaje claro (nunca página
- * en blanco).
+ * La API requiere sesión Google y habilitación del editor en el servidor.
  *
  * Depende de: env.js (const API_URL) y renderizador.js
  * (window.MinutasRender).
@@ -30,7 +29,13 @@
     ordenDesc: true,       // minutas: más reciente primero
     filtroTipo: 'todos',
     busqueda: '',
-    filtroResponsable: 'todos'
+    filtroResponsable: 'todos',
+    vistaMinutas: 'tabla',
+    etag: '',
+    csrfToken: '',
+    cargaProyecto: 0,
+    cambioTab: 0,
+    editor: null
   };
 
   /* ---------------------------------------------------------------- */
@@ -55,6 +60,15 @@
     if (el) { el.textContent = ''; el.hidden = true; }
   }
 
+  function cargarIndicador(texto, activo) {
+    var contenedor = $('cargador');
+    var etiqueta = $('cargador-texto');
+    if (!contenedor) return;
+    if (etiqueta) etiqueta.textContent = texto || 'Cargando…';
+    contenedor.hidden = !activo;
+    document.body.classList.toggle('cargando-vista', !!activo);
+  }
+
   /* ---------------------------------------------------------------- */
   /* API                                                               */
   /* ---------------------------------------------------------------- */
@@ -74,7 +88,7 @@
   }
 
   function pedirJson(accion, slug) {
-    return fetch(apiUrl(accion, slug)).catch(function (err) {
+    return fetch(apiUrl(accion, slug), { credentials: 'include' }).catch(function (err) {
       throw new Error('No se pudo conectar con el Web App. Verifica el acceso ' +
         'de la implementación y la conexión desde el navegador. ' + err.message);
     }).then(function (resp) {
@@ -93,6 +107,35 @@
     }).then(function (datos) {
       if (!datos || datos.ok === false) {
         throw new Error((datos && datos.error) || 'Respuesta no válida del API.');
+      }
+      if (datos.csrfToken) estado.csrfToken = datos.csrfToken;
+      return datos;
+    });
+  }
+
+  function enviarEdicion(payload) {
+    return fetch(API_URL + '?t=' + Date.now(), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(Object.assign({}, payload, {
+        csrfToken: estado.csrfToken
+      }))
+    }).catch(function (err) {
+      throw new Error('No se pudo guardar. Comprueba la sesión Google y la conexión. ' +
+        err.message);
+    }).then(function (resp) {
+      if (!resp.ok) throw new Error('El servidor respondió HTTP ' + resp.status);
+      return resp.text();
+    }).then(function (texto) {
+      try {
+        return JSON.parse(texto);
+      } catch (err) {
+        throw new Error('El Web App no devolvió JSON al guardar.');
+      }
+    }).then(function (datos) {
+      if (!datos || datos.ok === false) {
+        throw new Error((datos && datos.error) || 'No se pudieron guardar los cambios.');
       }
       return datos;
     });
@@ -115,6 +158,7 @@
 
   function cargarIndice() {
     limpiarMensaje();
+    cargarIndicador('Cargando proyectos…', true);
     var cont = $('lista-proyectos');
     if (cont) cont.innerHTML = '<p class="cargando">Cargando proyectos…</p>';
     pedirJson('indice').then(function (datos) {
@@ -127,6 +171,8 @@
         ' Revisa que el Web App esté desplegado y que env.js tenga la ' +
         'URL /exec correcta.', 'error');
       if (cont) cont.innerHTML = '';
+    }).then(function () {
+      cargarIndicador('', false);
     });
   }
 
@@ -173,6 +219,8 @@
 
   function cargarProyecto(slug) {
     limpiarMensaje();
+    var solicitudActual = ++estado.cargaProyecto;
+    cargarIndicador('Cargando minutas y pendientes…', true);
     estado.slugActual = slug;
     estado.tab = 'minutas';
     estado.filtroTipo = 'todos';
@@ -184,7 +232,18 @@
     if (cont) cont.innerHTML = '<p class="cargando">Cargando minutas…</p>';
 
     pedirJson('proyecto', slug).then(function (datos) {
+      if (solicitudActual !== estado.cargaProyecto) return;
+      var apiActualizada = typeof datos.puedeEditar === 'boolean' &&
+        typeof datos.etag === 'string' && datos.etag.length > 0 &&
+        typeof datos.csrfToken === 'string' && datos.csrfToken.length > 0;
+      if (!apiActualizada) {
+        datos.puedeEditar = false;
+        mensaje('El Web App de Apps Script tiene una versión anterior y no ' +
+          'permite editar. Publica la versión actual de Code.gs; por ahora ' +
+          'el proyecto se muestra en modo de solo lectura.', 'error');
+      }
       estado.proyecto = datos;
+      estado.etag = apiActualizada ? datos.etag : '';
       var p = datos.proyecto || {};
       var encabezado = $('vista-proyecto');
       encabezado.style.setProperty('--color-proyecto', p.color || '#002663');
@@ -200,8 +259,11 @@
         vistaEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }).catch(function (err) {
+      if (solicitudActual !== estado.cargaProyecto) return;
       mensaje('⚠️ No se pudo cargar el proyecto: ' + err.message, 'error');
       if (cont) cont.innerHTML = '';
+    }).then(function () {
+      if (solicitudActual === estado.cargaProyecto) cargarIndicador('', false);
     });
   }
 
@@ -242,7 +304,14 @@
   function initTabs() {
     document.querySelectorAll('.tab-boton').forEach(function (b) {
       b.addEventListener('click', function () {
-        activarTab(b.getAttribute('data-tab'));
+        var tab = b.getAttribute('data-tab');
+        var cambioActual = ++estado.cambioTab;
+        cargarIndicador('Cambiando sección…', true);
+        window.setTimeout(function () {
+          if (cambioActual !== estado.cambioTab) return;
+          activarTab(tab);
+          cargarIndicador('', false);
+        }, 100);
       });
     });
   }
@@ -338,21 +407,61 @@
 
   function renderMinutas() {
     var cont = $('lista-sesiones');
+    var tabla = $('tabla-sesiones');
+    var envolturaTabla = $('tabla-sesiones-wrap');
     var resumen = $('resumen-minutas');
-    if (!cont) return;
+    if (!cont || !tabla || !envolturaTabla) return;
     var sesiones = sesionesFiltradas();
     var total = (estado.proyecto.bitacora.sesiones || []).length;
+    var puedeEditar = !!estado.proyecto.puedeEditar;
     if (resumen) {
       resumen.textContent = sesiones.length === total
         ? total + ' minutas'
         : sesiones.length + ' de ' + total + ' minutas';
     }
     if (!sesiones.length) {
-      cont.innerHTML = '<p class="vacio">No hay minutas que coincidan ' +
-        'con el filtro.</p>';
+      tabla.innerHTML = '<tr><td colspan="5" class="text-center text-secondary py-4">' +
+        'No hay minutas que coincidan con el filtro.</td></tr>';
+      cont.innerHTML = '<p class="vacio">No hay minutas que coincidan con el filtro.</p>';
+      aplicarVistaMinutas();
       return;
     }
+    var filas = sesiones.map(function (s) {
+      var indice = estado.proyecto.bitacora.sesiones.indexOf(s);
+      var textoPlano = String(s.texto || '').replace(/[#*_`>\-\n\r]+/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+      return {
+        indice: indice,
+        fecha: R.formatearFecha(s.fecha) || '—',
+        tipo: R.tipoNormalizado(s.tipo) || 'Minuta',
+        titulo: s.titulo || '(Sin título)',
+        resumen: textoPlano.length > 150
+          ? textoPlano.slice(0, 147) + '…' : textoPlano,
+        numero: s.numero_sesion == null ? '—' : String(s.numero_sesion),
+        accion: puedeEditar ? 'Editar' : 'Ver'
+      };
+    });
+    var template = window.jQuery && window.jQuery.templates
+      ? window.jQuery.templates('#plantilla-tabla-minutas') : null;
+    var htmlTabla;
+    if (template) {
+      try {
+        htmlTabla = template.render({ sesiones: filas });
+      } catch (err) {
+        console.error('No se pudo renderizar la tabla con JsRender; se usará la plantilla segura alternativa.', err);
+      }
+    }
+    tabla.innerHTML = htmlTabla || filas.map(function (f) {
+        return '<tr><td>' + R.escapeHtml(f.fecha) + '</td><td>' +
+          R.escapeHtml(f.tipo) + '</td><td><strong>' +
+          R.escapeHtml(f.titulo) + '</strong><div class="small text-secondary">' +
+          R.escapeHtml(f.resumen) + '</div></td><td>' +
+          R.escapeHtml(f.numero) + '</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="' +
+          f.indice + '">' + f.accion + '</button></td></tr>';
+      }).join('');
+
     cont.innerHTML = sesiones.map(function (s) {
+      var indice = estado.proyecto.bitacora.sesiones.indexOf(s);
       return '<article class="sesion">' +
         '<header><span class="tipo">' + R.iconoTipo(s.tipo) + ' ' +
         R.escapeHtml(R.tipoNormalizado(s.tipo)) + '</span>' +
@@ -366,6 +475,8 @@
         R.escapeHtml(s.id || '') + '">Descargar .md</button>' +
         '<button type="button" class="boton-secundario" data-exportar-doc="' +
         R.escapeHtml(s.id || '') + '">Descargar .doc</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="' +
+        indice + '">' + (puedeEditar ? 'Editar' : 'Ver') + '</button>' +
         '</div></article>';
     }).join('');
 
@@ -377,6 +488,35 @@
     cont.querySelectorAll('[data-exportar-doc]').forEach(function (b) {
       b.addEventListener('click', function () {
         exportarSesion(b.getAttribute('data-exportar-doc'), 'doc');
+      });
+    });
+    bindEditButtons(tabla);
+    bindEditButtons(cont);
+    aplicarVistaMinutas();
+  }
+
+  function aplicarVistaMinutas() {
+    var mostrarTabla = estado.vistaMinutas === 'tabla';
+    var tabla = $('tabla-sesiones-wrap');
+    var tarjetas = $('lista-sesiones');
+    if (tabla) tabla.hidden = !mostrarTabla;
+    if (tarjetas) tarjetas.hidden = mostrarTabla;
+    document.querySelectorAll('[data-vista]').forEach(function (boton) {
+      var activo = boton.getAttribute('data-vista') === estado.vistaMinutas;
+      boton.classList.toggle('activo', activo);
+      boton.setAttribute('aria-pressed', activo ? 'true' : 'false');
+    });
+  }
+
+  function bindEditButtons(contenedor) {
+    contenedor.querySelectorAll('[data-editar-sesion]').forEach(function (boton) {
+      boton.addEventListener('click', function () {
+        abrirEditor('sesion', Number(boton.getAttribute('data-editar-sesion')));
+      });
+    });
+    contenedor.querySelectorAll('[data-editar-pendiente]').forEach(function (boton) {
+      boton.addEventListener('click', function () {
+        abrirEditor('pendiente', Number(boton.getAttribute('data-editar-pendiente')));
       });
     });
   }
@@ -408,6 +548,12 @@
         renderMinutas();
       });
     });
+    document.querySelectorAll('[data-vista]').forEach(function (boton) {
+      boton.addEventListener('click', function () {
+        estado.vistaMinutas = boton.getAttribute('data-vista');
+        aplicarVistaMinutas();
+      });
+    });
   }
 
   /* ---------------------------------------------------------------- */
@@ -436,7 +582,7 @@
     return pendientes;
   }
 
-  function htmlPendiente(p) {
+  function htmlPendiente(p, indice) {
     var abierto = R.esPendienteAbierto(p.estado);
     var vencida = R.fechaVencida(p.fecha_compromiso, p.estado);
     var resp = (p.responsable || '').trim() || 'Sin responsable';
@@ -453,7 +599,12 @@
       (!abierto && p.fecha_cierre
         ? '<span>Cerrado: ' + R.escapeHtml(R.formatearFecha(p.fecha_cierre)) + '</span>'
         : '') +
-      '</div></li>';
+      '</div>' +
+      (estado.proyecto.puedeEditar
+        ? '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-editar-pendiente="' +
+          indice + '">Editar</button>'
+        : '') +
+      '</li>';
   }
 
   function renderPendientes() {
@@ -487,13 +638,18 @@
     var html = '';
     if (abiertos.length) {
       html += '<h4>Abiertos (' + abiertos.length + ')</h4><ul class="lista-pendientes">' +
-        abiertos.map(htmlPendiente).join('') + '</ul>';
+        abiertos.map(function (p) {
+          return htmlPendiente(p, estado.proyecto.bitacora.pendientes.indexOf(p));
+        }).join('') + '</ul>';
     }
     if (cerrados.length) {
       html += '<h4>Cerrados (' + cerrados.length + ')</h4><ul class="lista-pendientes">' +
-        cerrados.map(htmlPendiente).join('') + '</ul>';
+        cerrados.map(function (p) {
+          return htmlPendiente(p, estado.proyecto.bitacora.pendientes.indexOf(p));
+        }).join('') + '</ul>';
     }
     cont.innerHTML = html;
+    bindEditButtons(cont);
   }
 
   function initFiltroPendientes() {
@@ -504,6 +660,153 @@
         renderPendientes();
       });
     }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Edición de sesiones y pendientes                                 */
+  /* ---------------------------------------------------------------- */
+
+  function valorFechaInput(valor) {
+    return valor ? String(valor).slice(0, 10) : '';
+  }
+
+  function abrirEditor(entidad, indice) {
+    if (!estado.proyecto) return;
+    var registros = entidad === 'sesion'
+      ? estado.proyecto.bitacora.sesiones
+      : estado.proyecto.bitacora.pendientes;
+    var registro = registros && registros[indice];
+    if (!registro) return;
+
+    estado.editor = {
+      entidad: entidad,
+      indice: indice,
+      id: String(registro.id || ''),
+      puedeEditar: !!estado.proyecto.puedeEditar
+    };
+    var esSesion = entidad === 'sesion';
+    $('campos-sesion').hidden = !esSesion;
+    $('campos-pendiente').hidden = esSesion;
+    $('editar-sesion-titulo').required = esSesion;
+    $('editar-pendiente-texto').required = !esSesion;
+    $('modal-editor-tipo').textContent = esSesion ? 'Minuta' : 'Pendiente';
+    $('modal-editor-titulo').textContent = estado.editor.puedeEditar
+      ? (esSesion ? 'Editar minuta' : 'Editar pendiente')
+      : (esSesion ? 'Detalle de minuta' : 'Detalle de pendiente');
+    $('guardar-registro').hidden = !estado.editor.puedeEditar;
+    $('editor-error').hidden = true;
+
+    if (esSesion) {
+      $('editar-sesion-titulo').value = registro.titulo || '';
+      $('editar-sesion-fecha').value = valorFechaInput(registro.fecha);
+      var tipoActual = R.claveTipo(registro.tipo);
+      $('editar-sesion-tipo').value =
+        ['reunion', 'sesion', 'avance', 'nota'].indexOf(tipoActual) >= 0
+          ? tipoActual : 'nota';
+      $('editar-sesion-texto').value = registro.texto || '';
+    } else {
+      $('editar-pendiente-texto').value = registro.texto || '';
+      $('editar-pendiente-responsable').value = registro.responsable || '';
+      $('editar-pendiente-fecha').value = valorFechaInput(registro.fecha_compromiso);
+      $('editar-pendiente-estado').value =
+        R.esPendienteCerrado(registro.estado) ? 'Cerrado' : 'Pendiente';
+      $('editar-pendiente-prioridad').value = registro.prioridad || '';
+    }
+
+    document.querySelectorAll('#form-editor input, #form-editor textarea, #form-editor select')
+      .forEach(function (campo) { campo.disabled = !estado.editor.puedeEditar; });
+    var modal = $('modal-editor');
+    if (window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(modal).show();
+    } else {
+      modal.hidden = false;
+      modal.classList.add('show', 'modal-fallback-visible');
+      modal.setAttribute('aria-modal', 'true');
+    }
+  }
+
+  function cerrarEditor() {
+    var modal = $('modal-editor');
+    if (window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(modal).hide();
+    } else {
+      modal.hidden = true;
+      modal.classList.remove('show', 'modal-fallback-visible');
+      modal.removeAttribute('aria-modal');
+    }
+  }
+
+  function cambiosEditor() {
+    if (estado.editor.entidad === 'sesion') {
+      return {
+        titulo: $('editar-sesion-titulo').value,
+        fecha: $('editar-sesion-fecha').value,
+        tipo: $('editar-sesion-tipo').value,
+        texto: $('editar-sesion-texto').value
+      };
+    }
+    return {
+      texto: $('editar-pendiente-texto').value,
+      responsable: $('editar-pendiente-responsable').value,
+      fecha_compromiso: $('editar-pendiente-fecha').value,
+      estado: $('editar-pendiente-estado').value,
+      prioridad: $('editar-pendiente-prioridad').value
+    };
+  }
+
+  function guardarEditor(ev) {
+    ev.preventDefault();
+    if (!estado.editor || !estado.editor.puedeEditar) return;
+    var form = $('form-editor');
+    if (!form.reportValidity()) return;
+    var boton = $('guardar-registro');
+    var error = $('editor-error');
+    var textoOriginal = boton.textContent;
+    boton.disabled = true;
+    boton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Guardando…';
+    error.hidden = true;
+
+    enviarEdicion({
+      action: 'actualizar',
+      slug: estado.slugActual,
+      entidad: estado.editor.entidad,
+      indice: estado.editor.indice,
+      id: estado.editor.id,
+      etag: estado.etag,
+      cambios: cambiosEditor()
+    }).then(function (datos) {
+      estado.proyecto.bitacora = datos.bitacora;
+      estado.etag = datos.etag;
+      cerrarEditor();
+      if (estado.tab === 'pendientes') renderPendientes();
+      else renderMinutas();
+      if (estado.indice && Array.isArray(estado.indice.proyectos)) {
+        var resumen = estado.indice.proyectos.filter(function (p) {
+          return p.slug === estado.slugActual;
+        })[0];
+        if (resumen) {
+          resumen.sesiones = (datos.bitacora.sesiones || []).length;
+          resumen.pendientesAbiertos = (datos.bitacora.pendientes || [])
+            .filter(function (p) { return R.esPendienteAbierto(p.estado); }).length;
+        }
+        renderProyectos(estado.indice.proyectos);
+      }
+      mensaje('Cambios guardados en Google Drive.', 'info');
+    }).catch(function (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }).then(function () {
+      boton.disabled = false;
+      boton.textContent = textoOriginal;
+    });
+  }
+
+  function initEditor() {
+    var form = $('form-editor');
+    if (form) form.addEventListener('submit', guardarEditor);
+    document.querySelectorAll('#modal-editor [data-bs-dismiss="modal"]').forEach(function (boton) {
+      boton.addEventListener('click', cerrarEditor);
+    });
   }
 
   /* ---------------------------------------------------------------- */
@@ -817,6 +1120,7 @@
     initTabs();
     initFiltrosMinutas();
     initFiltroPendientes();
+    initEditor();
     initExportaciones();
     iniciar();
   });
