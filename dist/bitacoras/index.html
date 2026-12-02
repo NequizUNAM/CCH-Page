@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minutas — Visor del Módulo Minutas</title>
+<meta name="description" content="Visor de solo lectura del Módulo Minutas (antes Bitácoras): proyectos, sesiones, pendientes, hitos, evidencias y anexos desde Google Drive.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="encabezado">
+  <div class="contenedor">
+    <h1>Minutas</h1>
+    <p class="subtitulo">Visor de solo lectura del Módulo Minutas (antes Bitácoras)</p>
+    <p class="ciclo" id="ciclo"></p>
+  </div>
+</header>
+
+<main class="contenedor">
+
+  <div id="mensaje" class="mensaje info" hidden></div>
+
+  <section aria-labelledby="titulo-proyectos">
+    <h2 id="titulo-proyectos">Proyectos</h2>
+    <div id="lista-proyectos" class="rejilla-proyectos"></div>
+  </section>
+
+  <section id="vista-proyecto" aria-labelledby="proyecto-nombre" hidden>
+    <div id="proyecto-franja" class="franja-proyecto"></div>
+    <div class="encabezado-proyecto">
+      <div>
+        <span id="proyecto-folio" class="folio"></span>
+        <span id="proyecto-hashtag" class="hashtag"></span>
+        <h2 id="proyecto-nombre"></h2>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Categorías del proyecto">
+      <button type="button" class="tab-boton activo" data-tab="minutas" role="tab" aria-selected="true">📄 Minutas</button>
+      <button type="button" class="tab-boton" data-tab="pendientes" role="tab" aria-selected="false">📌 Pendientes</button>
+      <button type="button" class="tab-boton" data-tab="hitos" role="tab" aria-selected="false">🎯 Hitos</button>
+      <button type="button" class="tab-boton" data-tab="evidencias" role="tab" aria-selected="false">🖼️ Evidencias y Anexos</button>
+    </nav>
+
+    <!-- Pestaña: Minutas / Sesiones -->
+    <div id="tab-minutas" role="tabpanel">
+      <details id="ficha" class="ficha" hidden>
+        <summary>Ficha del proyecto</summary>
+        <div id="ficha-cuerpo" class="texto-renderizado"></div>
+      </details>
+
+      <div class="barra-herramientas">
+        <input type="search" id="buscador" placeholder="Buscar por texto o fecha…" aria-label="Buscar en minutas">
+        <button type="button" id="boton-orden" class="boton-secundario">⇅ Más reciente primero</button>
+        <span id="resumen-minutas" class="resumen"></span>
+      </div>
+
+      <div class="chips" role="group" aria-label="Filtrar por tipo de minuta">
+        <button type="button" class="chip-tipo activo" data-tipo="todos">Todos</button>
+        <button type="button" class="chip-tipo" data-tipo="reunion">📋 Reunión</button>
+        <button type="button" class="chip-tipo" data-tipo="sesion">💬 Sesión</button>
+        <button type="button" class="chip-tipo" data-tipo="avance">📈 Avance</button>
+        <button type="button" class="chip-tipo" data-tipo="nota">📝 Nota</button>
+      </div>
+
+      <div class="barra-exportar">
+        <span>Exportar el conjunto filtrado:</span>
+        <button type="button" id="exportar-md" class="boton">Markdown (.md)</button>
+        <button type="button" id="exportar-doc" class="boton">Word (.doc)</button>
+        <button type="button" id="exportar-pdf" class="boton">PDF (imprimir)</button>
+      </div>
+
+      <div id="lista-sesiones"></div>
+    </div>
+
+    <!-- Pestaña: Pendientes -->
+    <div id="tab-pendientes" role="tabpanel" hidden>
+      <div class="barra-herramientas">
+        <label for="filtro-responsable">Responsable:</label>
+        <select id="filtro-responsable">
+          <option value="todos">Todos los responsables</option>
+          <option value="sin-responsable">Sin responsable</option>
+        </select>
+      </div>
+      <div id="lista-pendientes"></div>
+    </div>
+
+    <!-- Pestaña: Hitos -->
+    <div id="tab-hitos" role="tabpanel" hidden>
+      <div id="lista-hitos"></div>
+    </div>
+
+    <!-- Pestaña: Evidencias y Anexos -->
+    <div id="tab-evidencias" role="tabpanel" hidden>
+      <h3>Evidencias por sesión</h3>
+      <div id="bloque-evidencias"></div>
+      <h3>Anexos del proyecto</h3>
+      <div id="bloque-anexos"></div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="pie">
+  <div class="contenedor">
+    <p>Solo lectura · Los datos se leen en vivo desde Google Drive. Nada se crea, modifica ni borra desde este visor.</p>
+  </div>
+</footer>
+
+<script src="env.js"></script>
+<script src="renderizador.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
