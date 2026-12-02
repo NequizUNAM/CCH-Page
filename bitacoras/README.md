@@ -89,8 +89,8 @@ requiere el ámbito `userinfo.email`.
    código o en `env.js`.
 5. Despliega como Web App:
    - **Ejecutar como:** Yo (propietario).
-   - **Quién tiene acceso:** Cualquier usuario, para que el formulario
-     propio pueda llegar al endpoint sin una sesión Google.
+   - **Quién tiene acceso:** Cualquier persona (anónimo), para que el
+     formulario propio pueda llegar al endpoint sin una sesión Google.
 6. Publica una **Nueva versión** y conserva la URL `/exec` o actualiza
    `API_URL` en `env.js` si la URL cambió.
 
@@ -103,6 +103,16 @@ expiran a las 6 horas, y el backend limita intentos fallidos. Los
 editores de la app podrán editar cualquier bitácora que la cuenta
 propietaria pueda editar; los permisos individuales de Drive ya no
 separan a los usuarios.
+
+Si la consola muestra `401 Unauthorized` junto a `CORS` o `Failed to
+fetch`, Google está rechazando la solicitud antes de entrar a `doPost`.
+Confirma que el despliegue actual permita **Cualquier persona**, que se
+haya publicado una **Nueva versión** y que `env.js` apunte a su URL
+`/exec`. Las opciones “Cualquier usuario con cuenta Google” y “Usuario
+que accede” no sirven para el login propio sin cookies Google. Si la
+política de Workspace no permite acceso anónimo, se necesita otro
+backend/origen que la organización autorice; el código del navegador no
+puede quitar el 401 ni añadir cabeceras CORS a la respuesta de Google.
 
 ### 2. Frontend (GitHub Pages)
 
