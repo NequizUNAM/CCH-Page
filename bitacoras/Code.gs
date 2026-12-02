@@ -1,9 +1,9 @@
 /**
  * Code.gs — Backend del Visor del Módulo Minutas.
  *
- * Web App de Google Apps Script. GET consulta el índice y las minutas;
- * POST permite a editores autorizados actualizar campos de sesiones y
- * pendientes. No crea ni borra archivos.
+ * Web App de Google Apps Script. POST requiere credenciales propias de
+ * Minutas para consultar el índice, leer proyectos o guardar ediciones.
+ * No crea ni borra archivos.
  *
  * Estructura que lee (ya existe en Drive; no se toca):
  *   Muse [!]/0001.- minutas/      (carpeta del módulo, espejo de
@@ -21,15 +21,15 @@
  * proyecto desde su subcarpeta `minutas/` dentro de su directorio
  * NNNN, por ID (Opción C, 2026-12-01).
  *
- * Rutas (parámetro action):
- *   ?action=indice
+ * Rutas (POST JSON, campo action):
+ *   indice
  *       Devuelve el ciclo vigente y, por cada proyecto activo, sus
  *       contadores (sesiones, pendientesAbiertos, hitos). NO devuelve
  *       las sesiones completas: la respuesta debe quedar chica.
- *   ?action=proyecto&slug=<slug>
+ *   proyecto (con slug)
  *       Devuelve bitacora.json completo, el texto de ficha.md y el
  *       listado real de archivos de Evidencias/ y anexos/.
- *   ?action=documentos&slug=<slug>
+ *   documentos (con slug)
  *       Devuelve los archivos del directorio del proyecto enlazado
  *       (NNNN) en el espejo Muse (Opción A: enlace por referencia).
  *       Lista recursiva (2 niveles, máx. 100 archivos) con nombre,
@@ -44,10 +44,9 @@
  *     Respaldo: carpeta "minutas" dentro del directorio del proyecto
  *     (`directorio_proyecto.drive_folder_id`).
  *
- * Acceso: Google OAuth. Desplegar como Web App ejecutando como el
- * usuario que accede. Lectura requiere identidad Google y edición
- * requiere además que el email esté en Script Property MINUTAS_EDITORES
- * y que el usuario tenga permiso de edición en Drive.
+ * Acceso: cuentas propias almacenadas como hashes en MINUTAS_CUENTAS_JSON.
+ * Desplegar como Web App ejecutando como el propietario. Los permisos
+ * de Drive efectivos son los del propietario del despliegue.
  */
 
 // Carpeta raíz del espejo "Muse [!]" en Drive (solo referencia;
@@ -69,29 +68,14 @@ var ANEXOS_NOMBRE = 'anexos';
 /* ------------------------------------------------------------------ */
 
 function doGet(e) {
-  try {
-    exigirUsuarioGoogle_();
-    var params = (e && e.parameter) || {};
-    var action = String(params.action || 'indice').toLowerCase();
-    var respuesta;
-    if (action === 'proyecto') {
-      respuesta = proyecto_(String(params.slug || ''));
-    } else if (action === 'documentos') {
-      respuesta = documentos_(String(params.slug || ''));
-    } else {
-      respuesta = indice_();
-    }
-    respuesta.csrfToken = obtenerTokenCsrf_();
-    return jsonOut_(respuesta);
-  } catch (err) {
-    return jsonOut_({ ok: false, error: 'Error del backend: ' + err.message });
-  }
+  return jsonOut_({
+    ok: false,
+    error: 'Usa el formulario de inicio de sesión de Minutas para acceder.'
+  });
 }
 
 function doPost(e) {
   try {
-    exigirUsuarioGoogle_();
-    exigirEditorGoogle_();
     var contenido = e && e.postData && e.postData.contents;
     if (!contenido) throw new Error('Falta el contenido JSON de la solicitud.');
     var solicitud;
@@ -100,55 +84,236 @@ function doPost(e) {
     } catch (err) {
       throw new Error('La solicitud de edición no contiene JSON válido.');
     }
-    if (!solicitud || solicitud.csrfToken !== obtenerTokenCsrf_()) {
-      throw new Error('La sesión de seguridad expiró. Recarga el proyecto e intenta de nuevo.');
+    if (!solicitud || typeof solicitud.action !== 'string') {
+      throw new Error('La solicitud no contiene una acción válida.');
     }
-    if (solicitud.action !== 'actualizar') {
-      throw new Error('Acción POST no permitida.');
+    if (solicitud.action === 'login') {
+      return jsonOut_(iniciarSesionMinutas_(solicitud));
     }
-    return jsonOut_(actualizarRegistro_(solicitud));
+    var sesion = exigirSesionMinutas_(solicitud.sessionToken);
+    var respuesta;
+    if (solicitud.action === 'logout') {
+      CacheService.getScriptCache().remove(claveSesion_(solicitud.sessionToken));
+      respuesta = { ok: true };
+    } else if (solicitud.action === 'indice') {
+      respuesta = indice_();
+    } else if (solicitud.action === 'proyecto') {
+      respuesta = proyecto_(String(solicitud.slug || ''));
+      respuesta.puedeEditar = sesion.rol === 'editor';
+    } else if (solicitud.action === 'documentos') {
+      respuesta = documentos_(String(solicitud.slug || ''));
+    } else if (solicitud.action === 'actualizar') {
+      exigirEditorMinutas_(sesion);
+      respuesta = actualizarRegistro_(solicitud);
+    } else {
+      throw new Error('Acción no permitida.');
+    }
+    return jsonOut_(respuesta);
   } catch (err) {
-    return jsonOut_({ ok: false, error: 'Error del backend: ' + err.message });
+    return jsonOut_({
+      ok: false,
+      code: err.code || 'BACKEND_ERROR',
+      error: 'Error del backend: ' + err.message
+    });
   }
 }
 
-function obtenerTokenCsrf_() {
-  var cache = CacheService.getUserCache();
-  var clave = 'minutas_csrf';
-  var token = cache.get(clave);
-  if (!token) {
-    token = Utilities.getUuid() + Utilities.getUuid();
-    cache.put(clave, token, 21600);
-  }
-  return token;
-}
+  var MINUTAS_HASH_ITERACIONES = 10000;
+  var MINUTAS_SESION_TTL_SEGUNDOS = 21600;
+  var MINUTAS_MAX_INTENTOS_LOGIN = 5;
+  var MINUTAS_BLOQUEO_LOGIN_SEGUNDOS = 900;
 
-/**
- * Confirma que Apps Script reconoce una cuenta Google autenticada.
- * La autorización real a los datos se completa con los permisos de
- * Drive del usuario al leer MODULO_0001_ID y las carpetas de proyecto.
- */
-function exigirUsuarioGoogle_() {
-  var usuario = Session.getActiveUser().getEmail();
-  if (!usuario) {
-    throw new Error('Inicia sesión con una cuenta Google autorizada para consultar Minutas.');
+  function hashClaveMinutas_(clave, sal) {
+    var valor = sal + ':' + clave;
+    for (var i = 0; i < MINUTAS_HASH_ITERACIONES; i++) {
+      valor = Utilities.base64Encode(Utilities.computeDigest(
+        Utilities.DigestAlgorithm.SHA_256,
+        valor,
+        Utilities.Charset.UTF_8
+      ));
+    }
+    return valor;
   }
-}
 
-function usuarioPuedeEditar_() {
-  var usuario = String(Session.getActiveUser().getEmail() || '').toLowerCase();
-  if (!usuario) return false;
-  var editores = PropertiesService.getScriptProperties()
-    .getProperty('MINUTAS_EDITORES') || '';
-  return editores.split(/[,\s;]+/).some(function (email) {
-    return email.trim().toLowerCase() === usuario;
-  });
-}
-
-function exigirEditorGoogle_() {
-  if (!usuarioPuedeEditar_()) {
-    throw new Error('Tu cuenta Google no está autorizada para editar minutas.');
+  function compararConstante_(a, b) {
+    a = String(a || '');
+    b = String(b || '');
+    var diferencia = a.length ^ b.length;
+    var largo = Math.max(a.length, b.length);
+    for (var i = 0; i < largo; i++) {
+      diferencia |= (a.charCodeAt(i % (a.length || 1)) || 0) ^
+        (b.charCodeAt(i % (b.length || 1)) || 0);
+    }
+    return diferencia === 0;
   }
+
+  function obtenerCuentasMinutas_() {
+    var contenido = PropertiesService.getScriptProperties()
+      .getProperty('MINUTAS_CUENTAS_JSON');
+    if (!contenido) {
+      throw new Error('No hay cuentas configuradas. Configura una cuenta ' +
+        'Minutas desde las propiedades del script.');
+    }
+    var cuentas;
+    try {
+      cuentas = JSON.parse(contenido);
+    } catch (err) {
+      throw new Error('La propiedad MINUTAS_CUENTAS_JSON no contiene JSON válido.');
+    }
+    if (!cuentas || typeof cuentas !== 'object' || Array.isArray(cuentas)) {
+      throw new Error('MINUTAS_CUENTAS_JSON debe ser un objeto de cuentas.');
+    }
+    return cuentas;
+  }
+
+  function claveSesion_(token) {
+    var bytes = Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      String(token || ''),
+      Utilities.Charset.UTF_8
+    );
+    return 'minutas_sesion_' + Utilities.base64Encode(bytes);
+  }
+
+  function claveIntentosLogin_(usuario) {
+    var bytes = Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      String(usuario || '').toLowerCase(),
+      Utilities.Charset.UTF_8
+    );
+    return 'minutas_login_' + Utilities.base64Encode(bytes);
+  }
+
+  function iniciarSesionMinutas_(solicitud) {
+    var usuario = String(solicitud.usuario || '').trim().toLowerCase();
+    var clave = typeof solicitud.clave === 'string' ? solicitud.clave : '';
+    if (!usuarioMinutasValido_(usuario) || clave.length < 1 || clave.length > 256) {
+      throw new Error('Usuario o contraseña incorrectos.');
+    }
+    var cache = CacheService.getScriptCache();
+    var claveIntentos = claveIntentosLogin_(usuario);
+    var intentos = Number(cache.get(claveIntentos) || 0);
+    if (intentos >= MINUTAS_MAX_INTENTOS_LOGIN) {
+      throw new Error('Demasiados intentos. Espera 15 minutos antes de volver a probar.');
+    }
+
+    var cuentas = obtenerCuentasMinutas_();
+    var cuenta = cuentas[usuario];
+    var hashIngresado = hashClaveMinutas_(clave, cuenta && cuenta.sal || 'cuenta-invalida');
+    if (!cuenta || !compararConstante_(hashIngresado, cuenta.hash) ||
+        (cuenta.rol !== 'lector' && cuenta.rol !== 'editor')) {
+      cache.put(claveIntentos, String(intentos + 1), MINUTAS_BLOQUEO_LOGIN_SEGUNDOS);
+      throw new Error('Usuario o contraseña incorrectos.');
+    }
+
+    cache.remove(claveIntentos);
+    var token = Utilities.getUuid() + Utilities.getUuid();
+    cache.put(claveSesion_(token), JSON.stringify({
+      usuario: usuario,
+      rol: cuenta.rol,
+      hash: cuenta.hash
+    }), MINUTAS_SESION_TTL_SEGUNDOS);
+    return {
+      ok: true,
+      sessionToken: token,
+      usuario: usuario,
+      rol: cuenta.rol,
+      expiraEn: MINUTAS_SESION_TTL_SEGUNDOS
+    };
+  }
+
+  function exigirSesionMinutas_(token) {
+    if (typeof token !== 'string' || token.length < 32 || token.length > 128) {
+      var sinToken = new Error('Inicia sesión para continuar.');
+      sinToken.code = 'AUTH_REQUIRED';
+      throw sinToken;
+    }
+    var datos = CacheService.getScriptCache().get(claveSesion_(token));
+    if (!datos) {
+      var expirada = new Error('La sesión expiró. Inicia sesión de nuevo.');
+      expirada.code = 'AUTH_REQUIRED';
+      throw expirada;
+    }
+    var sesion;
+    try {
+      sesion = JSON.parse(datos);
+    } catch (err) {
+      var invalida = new Error('La sesión no es válida. Inicia sesión de nuevo.');
+      invalida.code = 'AUTH_REQUIRED';
+      throw invalida;
+    }
+    if (!sesion || (sesion.rol !== 'lector' && sesion.rol !== 'editor')) {
+      var rolInvalido = new Error('La sesión no es válida. Inicia sesión de nuevo.');
+      rolInvalido.code = 'AUTH_REQUIRED';
+      throw rolInvalido;
+    }
+    var cuentaActual = obtenerCuentasMinutas_()[sesion.usuario];
+    if (!cuentaActual || cuentaActual.rol !== sesion.rol ||
+        !compararConstante_(cuentaActual.hash, sesion.hash)) {
+      CacheService.getScriptCache().remove(claveSesion_(token));
+      var revocada = new Error('La cuenta o su rol cambió. Inicia sesión de nuevo.');
+      revocada.code = 'AUTH_REQUIRED';
+      throw revocada;
+    }
+    return sesion;
+  }
+
+  function exigirEditorMinutas_(sesion) {
+    if (!sesion || sesion.rol !== 'editor') {
+      throw new Error('Tu cuenta Minutas no está autorizada para editar.');
+    }
+  }
+
+  function usuarioMinutasValido_(usuario) {
+    return /^[a-z0-9._-]{3,64}$/.test(usuario) &&
+      ['__proto__', 'constructor', 'prototype'].indexOf(usuario) === -1;
+  }
+
+  function autorizarAccesoDriveMinutas() {
+    var carpeta = DriveApp.getFolderById(MODULO_0001_ID);
+    Logger.log('Acceso a Drive autorizado para el módulo: ' + carpeta.getName());
+  }
+
+  function crearUsuarioMinutasDesdePropiedades() {
+    var propiedades = PropertiesService.getScriptProperties();
+    var usuario = String(propiedades.getProperty('MINUTAS_NUEVO_USUARIO') || '')
+      .trim().toLowerCase();
+    var clave = String(propiedades.getProperty('MINUTAS_NUEVA_CLAVE') || '');
+    var rol = String(propiedades.getProperty('MINUTAS_NUEVO_ROL') || 'lector')
+      .trim().toLowerCase();
+    if (!usuarioMinutasValido_(usuario)) {
+      throw new Error('MINUTAS_NUEVO_USUARIO debe tener 3-64 caracteres: letras, números, punto, guion o guion bajo.');
+    }
+    if (clave.length < 12 || clave.length > 256) {
+      throw new Error('MINUTAS_NUEVA_CLAVE debe tener entre 12 y 256 caracteres.');
+    }
+    if (rol !== 'lector' && rol !== 'editor') {
+      throw new Error('MINUTAS_NUEVO_ROL debe ser "lector" o "editor".');
+    }
+
+    var cuentas = {};
+    var contenido = propiedades.getProperty('MINUTAS_CUENTAS_JSON');
+    if (contenido) {
+      try {
+        cuentas = JSON.parse(contenido);
+      } catch (err) {
+        throw new Error('MINUTAS_CUENTAS_JSON no es válido; no se modificó.');
+      }
+      if (!cuentas || typeof cuentas !== 'object' || Array.isArray(cuentas)) {
+        throw new Error('MINUTAS_CUENTAS_JSON debe ser un objeto; no se modificó.');
+      }
+    }
+    var sal = Utilities.getUuid() + Utilities.getUuid();
+    cuentas[usuario] = {
+      sal: sal,
+      hash: hashClaveMinutas_(clave, sal),
+      rol: rol
+    };
+    propiedades.setProperty('MINUTAS_CUENTAS_JSON', JSON.stringify(cuentas));
+    propiedades.deleteProperty('MINUTAS_NUEVO_USUARIO');
+    propiedades.deleteProperty('MINUTAS_NUEVA_CLAVE');
+    propiedades.deleteProperty('MINUTAS_NUEVO_ROL');
+  Logger.log('Cuenta Minutas configurada: ' + usuario + ' (' + rol + ').');
 }
 
 function hashBitacora_(bitacora) {
@@ -576,7 +741,6 @@ function proyecto_(slug) {
       directorio_proyecto: proyecto.directorio_proyecto || null
     },
     etag: hashBitacora_(bitacora),
-    puedeEditar: usuarioPuedeEditar_(),
     bitacora: bitacora,
     ficha: leerTexto_(carpeta, FICHA_NOMBRE),
     evidencias: listarArchivos_(buscarCarpeta_(carpeta, EVIDENCIAS_NOMBRE)),

@@ -1,12 +1,10 @@
 /**
  * app.js — Visor y editor del Módulo Minutas.
  *
- * Consume el Web App (Code.gs) con estas rutas:
- *   ?action=indice            → ciclo + proyectos activos + contadores
- *   ?action=proyecto&slug=... → bitacora.json, ficha.md, Evidencias/, anexos/
- *   POST actualizar           → edita sesiones o pendientes autorizados
+ * Consume el Web App (Code.gs) mediante POST:
+ *   login, indice, proyecto, documentos, actualizar y logout.
  *
- * La API requiere sesión Google y habilitación del editor en el servidor.
+ * La API requiere una cuenta Minutas y aplica roles lector/editor.
  *
  * Depende de: env.js (const API_URL) y renderizador.js
  * (window.MinutasRender).
@@ -32,7 +30,9 @@
     filtroResponsable: 'todos',
     vistaMinutas: 'tabla',
     etag: '',
-    csrfToken: '',
+    sessionToken: '',
+    usuario: '',
+    rol: '',
     cargaProyecto: 0,
     cambioTab: 0,
     editor: null
@@ -80,17 +80,15 @@
       API_URL.indexOf('URL_DEL_EXEC') === -1;
   }
 
-  function apiUrl(accion, slug) {
-    var url = API_URL + '?action=' + encodeURIComponent(accion);
-    if (slug) url += '&slug=' + encodeURIComponent(slug);
-    url += '&t=' + Date.now(); // evita caché del navegador
-    return url;
-  }
-
-  function pedirJson(accion, slug) {
-    return fetch(apiUrl(accion, slug), { credentials: 'include' }).catch(function (err) {
-      throw new Error('No se pudo conectar con el Web App. Verifica el acceso ' +
-        'de la implementación y la conexión desde el navegador. ' + err.message);
+  function solicitarApi(payload) {
+    return fetch(API_URL + '?t=' + Date.now(), {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(payload)
+    }).catch(function (err) {
+      throw new Error('No se pudo conectar con el Web App. Verifica que el ' +
+        'despliegue permita el acceso previsto y que haya conexión. ' + err.message);
     }).then(function (resp) {
       if (!resp.ok) {
         throw new Error('El servidor respondió HTTP ' + resp.status);
@@ -100,45 +98,121 @@
       try {
         return JSON.parse(texto);
       } catch (err) {
-        throw new Error('El Web App no devolvió JSON. Puede estar solicitando ' +
-          'iniciar sesión; revisa que la implementación de Apps Script permita ' +
-          'el acceso requerido.');
+        throw new Error('El Web App no devolvió JSON. Revisa la implementación ' +
+          'de Apps Script y que la URL /exec sea la correcta.');
       }
     }).then(function (datos) {
       if (!datos || datos.ok === false) {
-        throw new Error((datos && datos.error) || 'Respuesta no válida del API.');
+        var error = new Error((datos && datos.error) || 'Respuesta no válida del API.');
+        error.code = datos && datos.code;
+        throw error;
       }
-      if (datos.csrfToken) estado.csrfToken = datos.csrfToken;
       return datos;
     });
   }
 
-  function enviarEdicion(payload) {
-    return fetch(API_URL + '?t=' + Date.now(), {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-      body: JSON.stringify(Object.assign({}, payload, {
-        csrfToken: estado.csrfToken
-      }))
-    }).catch(function (err) {
-      throw new Error('No se pudo guardar. Comprueba la sesión Google y la conexión. ' +
-        err.message);
-    }).then(function (resp) {
-      if (!resp.ok) throw new Error('El servidor respondió HTTP ' + resp.status);
-      return resp.text();
-    }).then(function (texto) {
-      try {
-        return JSON.parse(texto);
-      } catch (err) {
-        throw new Error('El Web App no devolvió JSON al guardar.');
-      }
-    }).then(function (datos) {
-      if (!datos || datos.ok === false) {
-        throw new Error((datos && datos.error) || 'No se pudieron guardar los cambios.');
-      }
-      return datos;
+  function pedirJson(accion, slug) {
+    return solicitarApi({
+      action: accion,
+      slug: slug || '',
+      sessionToken: estado.sessionToken
     });
+  }
+
+  function enviarEdicion(payload) {
+    return solicitarApi(Object.assign({}, payload, {
+      sessionToken: estado.sessionToken
+    }));
+  }
+
+  function mostrarApp(usuario, rol) {
+    estado.usuario = usuario;
+    estado.rol = rol;
+    $('login-panel').hidden = true;
+    $('app-content').hidden = false;
+    $('sesion-activa').hidden = false;
+    $('sesion-usuario').textContent = usuario + ' · ' +
+      (rol === 'editor' ? 'Editor' : 'Lector');
+  }
+
+  function mostrarLogin(errorTexto) {
+    estado.sessionToken = '';
+    estado.usuario = '';
+    estado.rol = '';
+    try { sessionStorage.removeItem('minutas-session'); } catch (err) {
+      errorTexto = errorTexto || 'No se pudo limpiar la sesión local del navegador.';
+    }
+    $('app-content').hidden = true;
+    $('sesion-activa').hidden = true;
+    $('login-panel').hidden = false;
+    var error = $('login-error');
+    error.textContent = errorTexto || '';
+    error.hidden = !errorTexto;
+  }
+
+  function manejarSesionExpirada(err) {
+    if (err && err.code === 'AUTH_REQUIRED') {
+      mostrarLogin(err.message);
+      return true;
+    }
+    return false;
+  }
+
+  function iniciarSesion(ev) {
+    ev.preventDefault();
+    var formulario = $('form-login');
+    if (!formulario.reportValidity()) return;
+    var boton = $('login-submit');
+    var error = $('login-error');
+    var textoOriginal = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = 'Ingresando…';
+    error.hidden = true;
+    solicitarApi({
+      action: 'login',
+      usuario: $('login-usuario').value.trim(),
+      clave: $('login-clave').value
+    }).then(function (datos) {
+      estado.sessionToken = datos.sessionToken;
+      estado.usuario = datos.usuario;
+      estado.rol = datos.rol;
+      try {
+        sessionStorage.setItem('minutas-session', JSON.stringify({
+          sessionToken: datos.sessionToken,
+          usuario: datos.usuario,
+          rol: datos.rol
+        }));
+      } catch (storageError) {
+        throw new Error('El navegador no permite guardar la sesión. Habilita ' +
+          'el almacenamiento del sitio e intenta de nuevo.');
+      }
+      $('login-clave').value = '';
+      mostrarApp(datos.usuario, datos.rol);
+      cargarIndice();
+    }).catch(function (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }).then(function () {
+      boton.disabled = false;
+      boton.textContent = textoOriginal;
+    });
+  }
+
+  function cerrarSesion() {
+    var token = estado.sessionToken;
+    var cerrarLocal = function (errorTexto) {
+      mostrarLogin(errorTexto || '');
+    };
+    if (!token) {
+      cerrarLocal('');
+      return;
+    }
+    solicitarApi({ action: 'logout', sessionToken: token })
+      .then(function () { cerrarLocal(''); })
+      .catch(function () {
+        cerrarLocal('Se cerró la sesión en este navegador, pero no se pudo ' +
+          'confirmar su revocación en el servidor. El token expirará automáticamente.');
+      });
   }
 
   /* ---------------------------------------------------------------- */
@@ -147,12 +221,22 @@
 
   function iniciar() {
     if (!apiConfigurada()) {
-      mensaje('⚠️ Falta configurar la URL del API. Abre env.js y pon ' +
-        'en API_URL la URL /exec del Web App desplegado (ver README.md). ' +
-        'Sin esa URL el visor no puede leer las minutas de Drive.',
-        'error');
+      mostrarLogin('Falta configurar la URL /exec del Web App en env.js.');
       return;
     }
+    var sesion;
+    try {
+      sesion = JSON.parse(sessionStorage.getItem('minutas-session') || 'null');
+    } catch (err) {
+      mostrarLogin('La sesión guardada no es válida. Inicia sesión de nuevo.');
+      return;
+    }
+    if (!sesion || !sesion.sessionToken) {
+      mostrarLogin('');
+      return;
+    }
+    estado.sessionToken = sesion.sessionToken;
+    mostrarApp(sesion.usuario || '', sesion.rol || 'lector');
     cargarIndice();
   }
 
@@ -167,6 +251,7 @@
       if (ciclo && datos.ciclo) ciclo.textContent = 'Ciclo ' + datos.ciclo;
       renderProyectos(datos.proyectos || []);
     }).catch(function (err) {
+      if (manejarSesionExpirada(err)) return;
       mensaje('⚠️ No se pudo leer el índice de proyectos: ' + err.message +
         ' Revisa que el Web App esté desplegado y que env.js tenga la ' +
         'URL /exec correcta.', 'error');
@@ -234,8 +319,7 @@
     pedirJson('proyecto', slug).then(function (datos) {
       if (solicitudActual !== estado.cargaProyecto) return;
       var apiActualizada = typeof datos.puedeEditar === 'boolean' &&
-        typeof datos.etag === 'string' && datos.etag.length > 0 &&
-        typeof datos.csrfToken === 'string' && datos.csrfToken.length > 0;
+        typeof datos.etag === 'string' && datos.etag.length > 0;
       if (!apiActualizada) {
         datos.puedeEditar = false;
         mensaje('El Web App de Apps Script tiene una versión anterior y no ' +
@@ -260,6 +344,7 @@
       }
     }).catch(function (err) {
       if (solicitudActual !== estado.cargaProyecto) return;
+      if (manejarSesionExpirada(err)) return;
       mensaje('⚠️ No se pudo cargar el proyecto: ' + err.message, 'error');
       if (cont) cont.innerHTML = '';
     }).then(function () {
@@ -793,6 +878,7 @@
       }
       mensaje('Cambios guardados en Google Drive.', 'info');
     }).catch(function (err) {
+      if (manejarSesionExpirada(err)) return;
       error.textContent = err.message;
       error.hidden = false;
     }).then(function () {
@@ -1117,6 +1203,8 @@
   /* ---------------------------------------------------------------- */
 
   document.addEventListener('DOMContentLoaded', function () {
+    $('form-login').addEventListener('submit', iniciarSesion);
+    $('cerrar-sesion').addEventListener('click', cerrarSesion);
     initTabs();
     initFiltrosMinutas();
     initFiltroPendientes();

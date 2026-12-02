@@ -15,11 +15,35 @@
     <h1>Minutas</h1>
     <p class="subtitulo">Consulta y actualiza sesiones y pendientes</p>
     <p class="ciclo" id="ciclo"></p>
+    <div id="sesion-activa" class="sesion-activa" hidden>
+      <span id="sesion-usuario"></span>
+      <button type="button" class="btn btn-sm btn-outline-light" id="cerrar-sesion">Cerrar sesión</button>
+    </div>
   </div>
 </header>
 
 <main class="contenedor">
 
+  <section id="login-panel" class="login-panel" aria-labelledby="login-titulo" hidden>
+    <h2 id="login-titulo">Iniciar sesión</h2>
+    <p>Usa tu cuenta de Minutas para consultar los proyectos.</p>
+    <form id="form-login" class="login-form">
+      <div class="mb-3">
+        <label class="form-label" for="login-usuario">Usuario</label>
+        <input class="form-control" id="login-usuario" autocomplete="username"
+          minlength="3" maxlength="64" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="login-clave">Contraseña</label>
+        <input class="form-control" type="password" id="login-clave"
+          autocomplete="current-password" minlength="12" maxlength="256" required>
+      </div>
+      <div id="login-error" class="alert alert-danger" role="alert" hidden></div>
+      <button type="submit" class="btn btn-primary w-100" id="login-submit">Entrar</button>
+    </form>
+  </section>
+
+  <div id="app-content" hidden>
   <div id="mensaje" class="mensaje info" hidden></div>
   <div id="cargador" class="cargador" role="status" aria-live="polite" hidden>
     <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>
@@ -114,12 +138,13 @@
       <div id="bloque-anexos"></div>
     </div>
   </section>
+  </div>
 
 </main>
 
 <footer class="pie">
   <div class="contenedor">
-    <p>Los datos se leen desde Google Drive. La edición está disponible para cuentas autorizadas.</p>
+    <p>Los datos se leen desde Google Drive. La edición depende del rol asignado a tu cuenta Minutas.</p>
   </div>
 </footer>
 

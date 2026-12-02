@@ -1,9 +1,9 @@
 # Visor del Módulo Minutas (antes Bitácoras)
 
-Página para consultar minutas, sesiones, pendientes, hitos, evidencias
-y anexos en vivo desde Google Drive. Los editores autorizados pueden
-actualizar sesiones y pendientes existentes desde un modal; no se crean
-ni eliminan registros.
+Página con inicio de sesión propio para consultar minutas, sesiones,
+pendientes, hitos, evidencias y anexos en Google Drive. Las cuentas
+tienen rol `lector` o `editor`; editores pueden actualizar sesiones y
+pendientes existentes desde un modal. No se crean ni eliminan registros.
 
 - Fondo blanco `#FFFFFF`, azul UNAM `#002663` y dorado `#B59410`.
 - Bootstrap 5 para componentes y estilos, JsRender para la tabla con
@@ -15,7 +15,8 @@ ni eliminan registros.
 
 ```
 visor/
-├── Code.gs          # Backend Apps Script con lectura y edición autenticadas
+├── Code.gs          # Backend Apps Script con login propio y roles
+├── appsscript.json  # Manifiesto y permisos OAuth de Drive
 ├── index.html       # Estructura de la página
 ├── styles.css       # Estilos (blanco UNAM, responsivo, @media print)
 ├── renderizador.js  # Funciones puras: Markdown simple → HTML seguro
@@ -63,34 +64,45 @@ backend devuelve un error diferenciado.
 
 ### 1. Backend (Google Apps Script)
 
-El código `Code.gs` exige identidad Google para leer. La edición además
-requiere una lista explícita de editores.
+El backend usa un login propio con contraseñas almacenadas como hashes
+con sal en `MINUTAS_CUENTAS_JSON`. No usa `Session.getActiveUser()` ni
+requiere el ámbito `userinfo.email`.
 
-1. En **Configuración del proyecto → Propiedades del script**, crea
-   `MINUTAS_EDITORES` con las direcciones autorizadas separadas por
-   coma. No guardes esa lista en `env.js` ni en el HTML.
-2. Despliega como Web App con:
+1. Copia `Code.gs` y el manifiesto `appsscript.json` al proyecto Apps
+   Script. Activa **Mostrar el archivo de manifiesto `appsscript.json`
+   en el editor** y conserva el ámbito
+   `https://www.googleapis.com/auth/drive`.
+2. Desde el editor, ejecuta `autorizarAccesoDriveMinutas` y acepta el
+   permiso de Drive como propietario. La función comprueba el ID de la
+   carpeta del módulo sin modificar archivos.
+3. En **Configuración del proyecto → Propiedades del script**, agrega
+   temporalmente:
+   - `MINUTAS_NUEVO_USUARIO`: nombre de cuenta (3–64 letras, números,
+     punto, guion o guion bajo).
+   - `MINUTAS_NUEVA_CLAVE`: contraseña de al menos 12 caracteres.
+   - `MINUTAS_NUEVO_ROL`: `lector` o `editor`.
+4. Selecciona y ejecuta `crearUsuarioMinutasDesdePropiedades`. La
+   función guarda sal y hash en `MINUTAS_CUENTAS_JSON` y elimina las
+   tres propiedades temporales.
+   Para agregar o restablecer cuentas, repite el proceso con el mismo
+   nombre. No compartas contraseñas en el chat ni las guardes en el
+   código o en `env.js`.
+5. Despliega como Web App:
+   - **Ejecutar como:** Yo (propietario).
+   - **Quién tiene acceso:** Cualquier usuario, para que el formulario
+     propio pueda llegar al endpoint sin una sesión Google.
+6. Publica una **Nueva versión** y conserva la URL `/exec` o actualiza
+   `API_URL` en `env.js` si la URL cambió.
 
-- **Ejecutar como:** Usuario que accede a la aplicación.
-- **Quién tiene acceso:** usuarios con cuenta Google (o limita al
-  dominio permitido, si la opción está disponible).
-
-Comparte la carpeta del módulo con los lectores y las carpetas `minutas`
-con los editores autorizados. Cada usuario deberá iniciar sesión con
-Google y autorizar el acceso de Apps Script a Drive. Conserva la URL
-`/exec` y publica una nueva versión al cambiar `Code.gs`.
-
-> `doPost` solo acepta cambios permitidos en sesiones y pendientes,
-> exige que el email esté en `MINUTAS_EDITORES` y usa bloqueo más una
-> huella de la bitácora para evitar pisar cambios concurrentes.
-> Para confirmar que está desplegada esta versión, `action=proyecto`
-> debe incluir `etag`, `csrfToken` y `puedeEditar` (booleano). Si falta
-> alguno, la interfaz avisa y mantiene el proyecto en modo de solo lectura.
->
-> **Privacidad:** no configures el Web App como anónimo ni compartas
-> las carpetas de Drive con acceso público. La lista de editores no
-> reemplaza los permisos de Drive: el usuario también debe poder editar
-> `bitacora.json`.
+**Importante sobre privacidad:** al ejecutar como propietario, todas las
+lecturas y escrituras de Drive se realizan con los permisos del
+propietario. La URL del Web App será accesible públicamente, pero el
+backend solo entrega datos después del login y solo permite guardar a
+cuentas con rol `editor`. Usa contraseñas únicas y largas; las sesiones
+expiran a las 6 horas, y el backend limita intentos fallidos. Los
+editores de la app podrán editar cualquier bitácora que la cuenta
+propietaria pueda editar; los permisos individuales de Drive ya no
+separan a los usuarios.
 
 ### 2. Frontend (GitHub Pages)
 
@@ -111,11 +123,10 @@ genera `dist/bitacoras/`, por lo que web y Android usan el mismo
 frontend y endpoint. Después, sincroniza y compila Android con
 `npm run android:sync` o `npm run android:apk`.
 
-El navegador debe tener una sesión Google autorizada para el endpoint.
-Si el acceso funciona en web pero no en la APK, la vista WebView puede
-no completar el inicio de sesión Google embebido; en ese caso se
-necesita abrir la autenticación en el navegador del sistema o integrar
-un flujo OAuth nativo antes de considerar validada la APK.
+El login propio evita depender de una sesión Google embebida en la APK.
+La sesión se conserva en `sessionStorage` del navegador/WebView y se
+revoca al cerrar sesión; si se limpia el almacenamiento, vuelve a
+iniciarse sesión.
 
 ## Funcionalidad
 
@@ -130,9 +141,9 @@ un flujo OAuth nativo antes de considerar validada la APK.
 - **Panel de proyectos:** tarjeta por proyecto activo con folio,
   hashtag, nombre, franja con su color y contadores (minutas,
   pendientes abiertos, hitos). Clic → carga el proyecto.
-- **Documentos del proyecto (API):** la acción `?action=documentos&slug=...`
-  devuelve enlaces a los archivos del directorio enlazado. La interfaz
-  actual no consume todavía esta acción.
+- **Documentos del proyecto (API):** la acción POST `documentos` con
+  `slug` devuelve enlaces a los archivos del directorio enlazado. La
+  interfaz actual no consume todavía esta acción.
 - **Minutas:** línea de tiempo ordenable (más reciente / más antigua),
   buscador por texto o fecha, filtro por tipo (📋 Reunión, 💬 Sesión,
   📈 Avance, 📝 Nota). Cada sesión muestra solo los metadatos no
@@ -201,9 +212,9 @@ nunca se guarda HTML.
 - Sintaxis de `renderizador.js` y `app.js` con `node --check`; para
   `Code.gs`, parseo JavaScript con `new Function(...)` (Node no acepta
   `.gs` directamente en `node --check`).
-- Pruebas simuladas de autorización y operaciones GET/POST con un
-  usuario editor y archivos Drive falsos. Falta validar en navegador
-  real el login Google, los permisos del Web App y el guardado en Drive.
+- Pruebas simuladas del login propio, permisos por rol y operaciones
+  POST con archivos Drive falsos. Falta validar en navegador el
+  despliegue público, CORS y el guardado real en Drive.
 - Prueba en Node del renderizador con el `bitacora.json` real de
   SILADIN (`20271-02 Proyecto SILADIN Amor`) y su `ficha.md` real:
   el HTML resultante contiene los acuerdos y las viñetas, y un texto
@@ -211,8 +222,8 @@ nunca se guarda HTML.
 
 ## Pendiente del lado de Nequiz
 
-1. Actualizar la implementación de Apps Script con este `Code.gs` y
-   comprobar que `?action=indice` devuelve JSON con los cinco proyectos
-   desde los IDs actuales de Drive.
+1. Actualizar la implementación de Apps Script con `Code.gs` y
+   `appsscript.json`, configurar la cuenta inicial y comprobar desde
+   Minutas que el login y el índice funcionan con los IDs actuales.
 2. Publicar la carpeta en GitHub Pages y generar una APK para verificar
    el acceso real desde web y Android.
