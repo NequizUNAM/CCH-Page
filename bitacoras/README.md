@@ -165,7 +165,9 @@ compartidos. Cerrar sesión elimina la sesión guardada.
   📈 Avance, 📝 Nota). Cada sesión muestra solo los metadatos no
   nulos (n.º de sesión, fecha, duración, lugar/medio, responsable de
   captura, asistentes), el texto renderizado, los acuerdos y las
-  evidencias vinculadas (miniatura, pie y enlace a Drive).
+  evidencias vinculadas. En la tabla, los PDFs tienen un enlace para
+  abrirlos en Drive y las imágenes se consultan en una galería modal
+  con controles de anterior/siguiente y teclado.
 - **Pendientes:** agrupados en Abiertos y Cerrados, filtro por
   responsable (incluye "Sin responsable"); la fecha compromiso
   vencida (pasada y pendiente abierto) se resalta en rojo.

@@ -15,6 +15,7 @@
 
   var R = window.MinutasRender;
   var CLAVE_SESION = 'minutas-session';
+  var PROYECTOS_POR_PAGINA = 5;
 
   /* ---------------------------------------------------------------- */
   /* Estado                                                            */
@@ -22,6 +23,7 @@
 
   var estado = {
     indice: null,          // respuesta de action=indice
+    paginaProyectos: 0,
     proyecto: null,        // respuesta de action=proyecto
     slugActual: null,
     tab: 'minutas',
@@ -34,6 +36,8 @@
     sessionToken: '',
     usuario: '',
     rol: '',
+    galeriaImagenes: [],
+    indiceImagenGaleria: 0,
     cargaProyecto: 0,
     cambioTab: 0,
     editor: null
@@ -264,6 +268,7 @@
       'Cargando proyectos…</td></tr>';
     pedirJson('indice').then(function (datos) {
       estado.indice = datos;
+      estado.paginaProyectos = 0;
       var ciclo = $('ciclo');
       if (ciclo && datos.ciclo) ciclo.textContent = 'Ciclo ' + datos.ciclo;
       renderProyectos(datos.proyectos || []);
@@ -281,12 +286,20 @@
   function renderProyectos(proyectos) {
     var cont = $('lista-proyectos');
     if (!cont) return;
+    var paginacion = $('proyectos-paginacion');
+    var totalPaginas = Math.ceil(proyectos.length / PROYECTOS_POR_PAGINA);
+    estado.paginaProyectos = Math.max(0, Math.min(
+      estado.paginaProyectos, Math.max(0, totalPaginas - 1)
+    ));
     if (!proyectos.length) {
       cont.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
         'No hay proyectos activos.</td></tr>';
+      if (paginacion) paginacion.hidden = true;
       return;
     }
-    cont.innerHTML = proyectos.map(function (p) {
+    var inicio = estado.paginaProyectos * PROYECTOS_POR_PAGINA;
+    var proyectosPagina = proyectos.slice(inicio, inicio + PROYECTOS_POR_PAGINA);
+    cont.innerHTML = proyectosPagina.map(function (p) {
       var color = p.color || '#002663';
       return '<tr class="fila-proyecto" tabindex="0" ' +
         'aria-label="Abrir proyecto ' + R.escapeHtml(p.nombre || p.slug) + '" ' +
@@ -298,13 +311,29 @@
         '</span>' +
         (p.hashtag ? '<span class="proyecto-hashtag">' +
           R.escapeHtml(p.hashtag) + '</span>' : '') + '</th>' +
-        '<td>' + (Number(p.sesiones) || 0) + '</td>' +
-        '<td>' + (Number(p.pendientesAbiertos) || 0) + '</td>' +
-        '<td>' + (Number(p.hitos) || 0) + '</td>' +
-        '<td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary" ' +
+        '<td class="dato-numerico">' + (Number(p.sesiones) || 0) + '</td>' +
+        '<td class="dato-numerico">' + (Number(p.pendientesAbiertos) || 0) + '</td>' +
+        '<td class="dato-numerico">' + (Number(p.hitos) || 0) + '</td>' +
+        '<td class="celda-accion"><button type="button" class="btn btn-sm btn-outline-primary" ' +
         'data-abrir-proyecto aria-label="Ver ' +
-        R.escapeHtml(p.nombre || p.slug) + '">Ver detalle</button></td></tr>';
+        R.escapeHtml(p.nombre || p.slug) + '">Abrir</button></td></tr>';
     }).join('');
+
+    if (paginacion) {
+      var desde = inicio + 1;
+      var hasta = Math.min(inicio + PROYECTOS_POR_PAGINA, proyectos.length);
+      var anterior = paginacion.querySelector('[data-pagina-anterior]');
+      var siguiente = paginacion.querySelector('[data-pagina-siguiente]');
+      var resumen = paginacion.querySelector('[data-pagina-resumen]');
+      paginacion.hidden = totalPaginas <= 1;
+      if (resumen) {
+        resumen.textContent = 'Mostrando ' + desde + '–' + hasta +
+          ' de ' + proyectos.length + ' proyectos · Página ' +
+          (estado.paginaProyectos + 1) + ' de ' + totalPaginas;
+      }
+      if (anterior) anterior.disabled = estado.paginaProyectos === 0;
+      if (siguiente) siguiente.disabled = estado.paginaProyectos >= totalPaginas - 1;
+    }
 
     cont.querySelectorAll('.fila-proyecto').forEach(function (fila) {
       fila.addEventListener('click', function () {
@@ -316,6 +345,23 @@
           cargarProyecto(fila.getAttribute('data-slug'));
         }
       });
+    });
+  }
+
+  function cambiarPaginaProyectos(direccion) {
+    if (!estado.indice || !Array.isArray(estado.indice.proyectos)) return;
+    estado.paginaProyectos += direccion;
+    renderProyectos(estado.indice.proyectos);
+  }
+
+  function initPaginacionProyectos() {
+    var anterior = document.querySelector('[data-pagina-anterior]');
+    var siguiente = document.querySelector('[data-pagina-siguiente]');
+    if (anterior) anterior.addEventListener('click', function () {
+      cambiarPaginaProyectos(-1);
+    });
+    if (siguiente) siguiente.addEventListener('click', function () {
+      cambiarPaginaProyectos(1);
     });
   }
 
@@ -494,7 +540,8 @@
       s.evidencias || [], estado.proyecto.evidencias || []);
     if (!evidencias.length) return '';
     var items = evidencias.map(function (ev) {
-      var mini = (ev.mime || '').indexOf('image/') === 0 && ev.miniatura
+      var tipoMime = ev.mime || ev.mimeType || '';
+      var mini = tipoMime.indexOf('image/') === 0 && ev.miniatura
         ? '<img src="' + R.escapeHtml(ev.miniatura) + '" alt="' +
           R.escapeHtml(ev.pie || ev.nombre || 'Evidencia') + '" loading="lazy">'
         : '<span class="sin-miniatura">📄</span>';
@@ -509,6 +556,77 @@
     }).join('');
     return '<div class="evidencias-sesion"><h5>Evidencias</h5>' +
       '<div class="rejilla-evidencias">' + items + '</div></div>';
+  }
+
+  function urlDriveSegura(url) {
+    try {
+      var destino = new URL(String(url || ''));
+      return destino.protocol === 'https:' &&
+        destino.hostname === 'drive.google.com' ? destino.href : '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function adjuntosSesion(sesion) {
+    var archivos = R.fusionarEvidencias(
+      sesion.evidencias || [], estado.proyecto.evidencias || []);
+    var imagenes = [];
+    var pdfs = [];
+    archivos.forEach(function (archivo) {
+      var mime = String(archivo.mime || archivo.mimeType || '').toLowerCase();
+      var nombre = String(archivo.nombre || '');
+      var url = urlDriveSegura(archivo.url);
+      var esImagen = mime.indexOf('image/') === 0 ||
+        /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(nombre);
+      var esPdf = mime === 'application/pdf' || /\.pdf$/i.test(nombre);
+      if (!url) return;
+      if (esImagen) {
+        var src = urlDriveSegura(archivo.miniatura);
+        if (!src && R.extraerIdDrive(url)) {
+          src = R.urlMiniatura(R.extraerIdDrive(url));
+        }
+        if (src) imagenes.push({
+          nombre: nombre || 'Imagen adjunta',
+          src: src,
+          url: url
+        });
+      } else if (esPdf) {
+        pdfs.push({ nombre: nombre || 'Documento PDF', url: url });
+      }
+    });
+    return { imagenes: imagenes, pdfs: pdfs };
+  }
+
+  function iconoAdjunto(tipo) {
+    if (tipo === 'imagen') {
+      return '<svg class="icono-adjunto" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<rect x="3" y="3" width="18" height="18" rx="3"></rect>' +
+        '<circle cx="8.5" cy="8.5" r="1.5"></circle>' +
+        '<path d="m21 15-5-5L5 21"></path></svg>';
+    }
+    return '<svg class="icono-adjunto" viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="m21.4 11.1-8.5 8.5a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"></path>' +
+      '</svg>';
+  }
+
+  function htmlAdjuntosTabla(sesion, indice) {
+    var adjuntos = adjuntosSesion(sesion);
+    var html = adjuntos.pdfs.map(function (pdf) {
+      return '<a class="boton-adjunto" href="' + R.escapeHtml(pdf.url) +
+        '" target="_blank" rel="noopener noreferrer" title="Abrir PDF: ' +
+        R.escapeHtml(pdf.nombre) + '" aria-label="Abrir PDF: ' +
+        R.escapeHtml(pdf.nombre) + '">' + iconoAdjunto('pdf') + '</a>';
+    });
+    if (adjuntos.imagenes.length) {
+      html.unshift('<button type="button" class="boton-adjunto" data-galeria-sesion="' +
+        indice + '" title="Ver ' + adjuntos.imagenes.length +
+        ' imagen(es) adjunta(s)" aria-label="Ver ' + adjuntos.imagenes.length +
+        ' imagen(es) adjunta(s)">' + iconoAdjunto('imagen') +
+        '<span class="contador-adjunto">' + adjuntos.imagenes.length +
+        '</span></button>');
+    }
+    return html.length ? html.join(' ') : '<span class="text-secondary">—</span>';
   }
 
   function renderMinutas() {
@@ -526,7 +644,7 @@
         : sesiones.length + ' de ' + total + ' minutas';
     }
     if (!sesiones.length) {
-      tabla.innerHTML = '<tr><td colspan="5" class="text-center text-secondary py-4">' +
+      tabla.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
         'No hay minutas que coincidan con el filtro.</td></tr>';
       cont.innerHTML = '<p class="vacio">No hay minutas que coincidan con el filtro.</p>';
       aplicarVistaMinutas();
@@ -544,6 +662,7 @@
         resumen: textoPlano.length > 150
           ? textoPlano.slice(0, 147) + '…' : textoPlano,
         numero: s.numero_sesion == null ? '—' : String(s.numero_sesion),
+        adjuntosHtml: htmlAdjuntosTabla(s, indice),
         accion: puedeEditar ? 'Editar' : 'Ver'
       };
     });
@@ -562,9 +681,18 @@
           R.escapeHtml(f.tipo) + '</td><td><strong>' +
           R.escapeHtml(f.titulo) + '</strong><div class="small text-secondary">' +
           R.escapeHtml(f.resumen) + '</div></td><td>' +
-          R.escapeHtml(f.numero) + '</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="' +
+          R.escapeHtml(f.numero) + '</td><td>' + f.adjuntosHtml +
+          '</td><td><button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="' +
           f.indice + '">' + f.accion + '</button></td></tr>';
       }).join('');
+    if (htmlTabla) {
+      filas.forEach(function (fila) {
+        var celdaAdjuntos = tabla.querySelector(
+          '[data-adjuntos-sesion="' + fila.indice + '"]'
+        );
+        if (celdaAdjuntos) celdaAdjuntos.innerHTML = fila.adjuntosHtml;
+      });
+    }
 
     cont.innerHTML = sesiones.map(function (s) {
       var indice = estado.proyecto.bitacora.sesiones.indexOf(s);
@@ -598,7 +726,97 @@
     });
     bindEditButtons(tabla);
     bindEditButtons(cont);
+    bindGaleriaButtons(tabla);
     aplicarVistaMinutas();
+  }
+
+  function bindGaleriaButtons(contenedor) {
+    contenedor.querySelectorAll('[data-galeria-sesion]').forEach(function (boton) {
+      boton.addEventListener('click', function () {
+        var indice = Number(boton.getAttribute('data-galeria-sesion'));
+        var sesion = estado.proyecto.bitacora.sesiones[indice];
+        if (sesion) abrirGaleriaImagenes(adjuntosSesion(sesion).imagenes);
+      });
+    });
+  }
+
+  function mostrarImagenGaleria() {
+    var imagen = estado.galeriaImagenes[estado.indiceImagenGaleria];
+    if (!imagen) return;
+    $('galeria-imagen').src = imagen.src;
+    $('galeria-imagen').alt = imagen.nombre;
+    $('galeria-nombre').textContent = imagen.nombre;
+    $('galeria-enlace').href = imagen.url;
+    $('galeria-contador').textContent =
+      (estado.indiceImagenGaleria + 1) + ' de ' + estado.galeriaImagenes.length;
+    var anterior = $('galeria-anterior');
+    var siguiente = $('galeria-siguiente');
+    anterior.disabled = estado.galeriaImagenes.length < 2;
+    siguiente.disabled = estado.galeriaImagenes.length < 2;
+  }
+
+  function abrirGaleriaImagenes(imagenes) {
+    if (!imagenes.length) return;
+    estado.galeriaImagenes = imagenes;
+    estado.indiceImagenGaleria = 0;
+    mostrarImagenGaleria();
+    var modal = $('modal-galeria');
+    if (window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(modal).show();
+    } else {
+      modal.hidden = false;
+      modal.classList.add('show', 'modal-fallback-visible');
+      modal.setAttribute('aria-modal', 'true');
+    }
+  }
+
+  function moverGaleria(direccion) {
+    if (estado.galeriaImagenes.length < 2) return;
+    estado.indiceImagenGaleria = (
+      estado.indiceImagenGaleria + direccion + estado.galeriaImagenes.length
+    ) % estado.galeriaImagenes.length;
+    mostrarImagenGaleria();
+  }
+
+  function cerrarGaleria() {
+    var modal = $('modal-galeria');
+    if (window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(modal).hide();
+      return;
+    }
+    modal.hidden = true;
+    modal.classList.remove('show', 'modal-fallback-visible');
+    modal.removeAttribute('aria-modal');
+    $('galeria-imagen').removeAttribute('src');
+    $('galeria-enlace').removeAttribute('href');
+    estado.galeriaImagenes = [];
+  }
+
+  function initGaleria() {
+    $('galeria-anterior').addEventListener('click', function () {
+      moverGaleria(-1);
+    });
+    $('galeria-siguiente').addEventListener('click', function () {
+      moverGaleria(1);
+    });
+    document.querySelectorAll('#modal-galeria .galeria-cerrar').forEach(function (boton) {
+      boton.addEventListener('click', cerrarGaleria);
+    });
+    $('modal-galeria').addEventListener('hidden.bs.modal', function () {
+      $('galeria-imagen').removeAttribute('src');
+      $('galeria-enlace').removeAttribute('href');
+      estado.galeriaImagenes = [];
+    });
+    document.addEventListener('keydown', function (evento) {
+      var modal = $('modal-galeria');
+      if (!modal.classList.contains('show')) return;
+      if (evento.key === 'ArrowLeft' || evento.key === 'ArrowRight') {
+        evento.preventDefault();
+        moverGaleria(evento.key === 'ArrowLeft' ? -1 : 1);
+      }
+      if (evento.key === 'Escape' &&
+          !(window.bootstrap && window.bootstrap.Modal)) cerrarGaleria();
+    });
   }
 
   function aplicarVistaMinutas() {
@@ -1226,8 +1444,10 @@
   document.addEventListener('DOMContentLoaded', function () {
     $('form-login').addEventListener('submit', iniciarSesion);
     $('cerrar-sesion').addEventListener('click', cerrarSesion);
+    initPaginacionProyectos();
     initTabs();
     initFiltrosMinutas();
+    initGaleria();
     initFiltroPendientes();
     initEditor();
     initExportaciones();

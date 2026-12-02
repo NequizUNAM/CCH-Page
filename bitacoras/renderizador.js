@@ -366,10 +366,16 @@ function fusionarEvidencias(evidenciasSesion, listadoDrive) {
     if (delDrive) {
       if (!Number(copia.tamano)) copia.tamano = delDrive.tamano;
       if (!copia.url && delDrive.url) copia.url = delDrive.url;
+      if (!copia.mime && !copia.mimeType) {
+        copia.mime = delDrive.mimeType || '';
+      }
+      if (!copia.miniatura && delDrive.miniatura) {
+        copia.miniatura = delDrive.miniatura;
+      }
     }
     var id = extraerIdDrive(copia.url);
     copia.driveId = id;
-    copia.miniatura = urlMiniatura(id);
+    if (!copia.miniatura) copia.miniatura = urlMiniatura(id);
     return copia;
   });
 }
