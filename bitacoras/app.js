@@ -88,8 +88,11 @@
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify(payload)
     }).catch(function (err) {
-      throw new Error('No se pudo conectar con el Web App. Verifica que el ' +
-        'despliegue permita el acceso previsto y que haya conexión. ' + err.message);
+      throw new Error('El navegador no pudo leer la respuesta de Apps Script ' +
+        '(CORS o HTTP 401). Para el login propio, el Web App debe estar ' +
+        'desplegado como "Ejecutar como: Yo" y "Quién tiene acceso: Cualquier ' +
+        'persona". Si tu organización bloquea acceso anónimo, este login no ' +
+        'puede usar ese despliegue. ' + err.message);
     }).then(function (resp) {
       if (!resp.ok) {
         throw new Error('El servidor respondió HTTP ' + resp.status);
