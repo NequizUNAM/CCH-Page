@@ -721,7 +721,7 @@
               "bl": "Recordar"
             },
             {
-              "q": "En un diagrama <b>EPS</b>, la letra <b>E</b> representa…",
+              "q": "¿Qué representa la letra <b>E</b> en los elementos para modelar un sistema (Entrada, Proceso y Salida)?",
               "ok": "las entradas: los datos que se necesitan para resolver el problema",
               "bad": [
                 "las estructuras de control",
@@ -773,7 +773,7 @@
           ],
           "B": [
             {
-              "q": "Según el diagrama EPS, ¿cuáles son los elementos de un problema?",
+              "q": "¿Cuáles son los elementos para modelar un sistema?",
               "ok": "Entrada, proceso y salida",
               "bad": [
                 "Inicio, desarrollo y cierre",
@@ -783,7 +783,7 @@
               "bl": "Recordar"
             },
             {
-              "q": "En un diagrama <b>EPS</b>, la letra <b>S</b> representa…",
+              "q": "¿Qué representa la letra <b>S</b> en los elementos para modelar un sistema (Entrada, Proceso y Salida)?",
               "ok": "las salidas: los resultados que se obtienen",
               "bad": [
                 "la sintaxis del lenguaje",
@@ -835,7 +835,7 @@
           ],
           "C": [
             {
-              "q": "En un diagrama <b>EPS</b>, la letra <b>P</b> representa…",
+              "q": "¿Qué representa la letra <b>P</b> en los elementos para modelar un sistema (Entrada, Proceso y Salida)?",
               "ok": "el proceso: las operaciones que transforman las entradas en salidas",
               "bad": [
                 "el programa ya compilado",
@@ -917,6 +917,26 @@
                 "Un programa ya compilado en Java"
               ],
               "bl": "Recordar"
+            },
+            {
+              "q": "¿Qué es una sentencia <b>if</b>?",
+              "ok": "Una sentencia condicional que ejecuta unas instrucciones solo si una condición es verdadera",
+              "bad": [
+                "Una estructura que repite unas instrucciones",
+                "Una sentencia que ejecuta dos caminos distintos",
+                "Una forma de declarar variables"
+              ],
+              "bl": "Recordar"
+            },
+            {
+              "q": "¿Qué es una sentencia <b>if-else</b>?",
+              "ok": "Una sentencia condicional que ejecuta unas instrucciones si la condición es verdadera y otras si es falsa",
+              "bad": [
+                "Una sentencia que solo actúa si la condición es verdadera",
+                "Una estructura repetitiva",
+                "Una sentencia con tres o más caminos"
+              ],
+              "bl": "Recordar"
             }
           ],
           "B": [
@@ -939,6 +959,26 @@
                 "Un circuito eléctrico"
               ],
               "bl": "Recordar"
+            },
+            {
+              "q": "¿Qué es una sentencia <b>if-else-if</b>?",
+              "ok": "Una sentencia condicional anidada que evalúa varias condiciones en orden hasta encontrar una verdadera",
+              "bad": [
+                "Una sentencia con una sola condición",
+                "Una estructura repetitiva",
+                "Una sentencia que evalúa todas las condiciones al mismo tiempo"
+              ],
+              "bl": "Recordar"
+            },
+            {
+              "q": "¿Qué es una sentencia <b>switch</b>?",
+              "ok": "Una sentencia condicional múltiple que elige un camino según el valor de una variable",
+              "bad": [
+                "Una sentencia que repite unas instrucciones",
+                "Una sentencia con una sola condición",
+                "Una forma de leer datos del teclado"
+              ],
+              "bl": "Recordar"
             }
           ],
           "C": [
@@ -959,6 +999,36 @@
                 "Una operación aritmética",
                 "Una condición",
                 "El fin del algoritmo"
+              ],
+              "bl": "Comprender"
+            },
+            {
+              "q": "¿Qué es una <b>función</b> en Excel?",
+              "ok": "Una fórmula predefinida que hace un cálculo con unos valores (argumentos) y devuelve un resultado",
+              "bad": [
+                "Una celda donde se escriben datos",
+                "Un tipo de dato numérico",
+                "Un gráfico con los resultados"
+              ],
+              "bl": "Recordar"
+            },
+            {
+              "q": "¿Qué son los <b>argumentos</b> de una función?",
+              "ok": "Los valores que se le dan a la función para que haga su cálculo (números, texto, referencias…)",
+              "bad": [
+                "Los resultados que devuelve la función",
+                "Las celdas vacías de la hoja",
+                "Los errores de una fórmula"
+              ],
+              "bl": "Recordar"
+            },
+            {
+              "q": "¿Cuántos <b>tipos de argumentos</b> puede usar una función en Excel?",
+              "ok": "Seis: números, texto, valores lógicos, referencias, matrices y valores de error",
+              "bad": [
+                "Dos: números y texto",
+                "Tres: números, texto y referencias",
+                "Uno: solo números"
               ],
               "bl": "Comprender"
             }
@@ -995,6 +1065,16 @@
                 "Solo la condición"
               ],
               "bl": "Recordar"
+            },
+            {
+              "q": "¿Qué es un <b>ciclo for</b>?",
+              "ok": "Una estructura repetitiva que se usa cuando se conoce de antemano cuántas veces se va a repetir",
+              "bad": [
+                "Una estructura que solo se ejecuta una vez",
+                "Una decisión entre dos caminos",
+                "Una forma de leer datos del teclado"
+              ],
+              "bl": "Recordar"
             }
           ],
           "B": [
@@ -1027,18 +1107,28 @@
                 "El programa no compila"
               ],
               "bl": "Comprender"
+            },
+            {
+              "q": "¿Qué es un <b>ciclo while</b>?",
+              "ok": "Una estructura repetitiva que se repite mientras una condición sea verdadera",
+              "bad": [
+                "Una estructura que se repite un número fijo de veces",
+                "Una decisión entre dos caminos",
+                "Una instrucción de salida"
+              ],
+              "bl": "Recordar"
             }
           ],
           "C": [
             {
-              "q": "Una <b>bandera</b> (flag) es una variable que…",
-              "ok": "indica si ocurrió o no un evento; normalmente toma dos valores (true/false o 1/0)",
+              "q": "«Para convertir una temperatura de grados Celsius a Fahrenheit se multiplica por 9/5 y luego se suma 32, un paso tras otro». Este es un problema…",
+              "ok": "secuencial: los pasos se ejecutan uno tras otro, sin decisiones ni repeticiones",
               "bad": [
-                "va sumando valores",
-                "cuenta de 1 en 1",
-                "guarda el texto que se imprime"
+                "cíclico",
+                "condicional",
+                "probabilístico"
               ],
-              "bl": "Recordar"
+              "bl": "Aplicar"
             },
             {
               "q": "¿Qué ciclo conviene usar cuando se conoce de antemano cuántas veces se va a repetir?",
@@ -1051,7 +1141,7 @@
               "bl": "Comprender"
             },
             {
-              "q": "En <span class=\"mono\">for (int i = 0; i &lt; 5; i++)</span>, la parte <span class=\"mono\">i++</span> es…",
+              "q": "En el pseudocódigo <b>Para i = 0; mientras i &lt; 5; i = i + 1</b>, la parte <b>i = i + 1</b> es…",
               "ok": "la modificación del estado de la variable de control",
               "bad": [
                 "la condición",
@@ -1059,6 +1149,16 @@
                 "el cuerpo del ciclo"
               ],
               "bl": "Comprender"
+            },
+            {
+              "q": "¿Qué es un <b>ciclo do-while</b>?",
+              "ok": "Una estructura repetitiva que ejecuta el cuerpo al menos una vez y luego repite mientras la condición sea verdadera",
+              "bad": [
+                "Una estructura que nunca ejecuta su cuerpo",
+                "Una decisión entre dos caminos",
+                "Un ciclo que se repite un número fijo de veces"
+              ],
+              "bl": "Recordar"
             }
           ]
         },
@@ -1113,16 +1213,6 @@
               "bl": "Recordar"
             },
             {
-              "q": "¿En qué año se presentó públicamente el lenguaje Java?",
-              "ok": "1995",
-              "bad": [
-                "1975",
-                "1985",
-                "2005"
-              ],
-              "bl": "Recordar"
-            },
-            {
               "q": "¿Qué es el <b>bytecode</b> de Java?",
               "ok": "El código intermedio que genera el compilador de Java y que ejecuta la JVM",
               "bad": [
@@ -1153,22 +1243,22 @@
               "bl": "Recordar"
             },
             {
-              "q": "¿Qué instrucción imprime un texto y <b>después hace un salto de línea</b>?",
-              "ok": "<span class=\"mono\">System.out.println()</span>",
+              "q": "En pseudocódigo, ¿cómo se asigna un valor a una variable?",
+              "ok": "Con una flecha: edad ← 15",
               "bad": [
-                "<span class=\"mono\">System.out.print()</span>",
-                "<span class=\"mono\">System.in.read()</span>",
-                "<span class=\"mono\">sc.nextLine()</span>"
+                "Con la palabra Leer",
+                "Con la palabra Escribir",
+                "Con el símbolo =="
               ],
               "bl": "Recordar"
             },
             {
-              "q": "En Java, ¿cuántos bits ocupa un dato de tipo <span class=\"mono\">int</span>?",
-              "ok": "32 bits",
+              "q": "¿Qué es una <b>expresión</b>?",
+              "ok": "Una combinación de valores, variables y operadores que produce un resultado",
               "bad": [
-                "8 bits",
-                "16 bits",
-                "64 bits"
+                "Un tipo de dato",
+                "Una instrucción de salida",
+                "Un ciclo repetitivo"
               ],
               "bl": "Recordar"
             },
@@ -1185,34 +1275,34 @@
           ],
           "B": [
             {
-              "q": "¿En qué empresa nació el lenguaje Java?",
-              "ok": "Sun Microsystems",
+              "q": "¿Qué es una <b>constante</b>?",
+              "ok": "Un dato con un nombre cuyo valor no cambia durante el programa",
               "bad": [
-                "Microsoft",
-                "IBM",
-                "Apple"
+                "Un dato que cambia cada vez que se usa",
+                "Un tipo de ciclo",
+                "Una instrucción de salida"
               ],
               "bl": "Recordar"
             },
             {
-              "q": "¿Cuál fue el <b>primer nombre</b> del lenguaje que hoy conocemos como Java?",
-              "ok": "Oak",
+              "q": "En pseudocódigo, ¿qué indica la palabra «Inicio»?",
+              "ok": "El comienzo del algoritmo",
               "bad": [
-                "Pascal",
-                "Cobol",
-                "Python"
+                "El final del algoritmo",
+                "Una decisión",
+                "La lectura de un dato"
               ],
               "bl": "Recordar"
             },
             {
-              "q": "Que Java tenga una <b>arquitectura neutral</b> significa que…",
-              "ok": "el mismo bytecode se ejecuta en cualquier sistema que tenga una JVM",
+              "q": "En pseudocódigo, ¿qué indica la palabra «Fin»?",
+              "ok": "El final del algoritmo",
               "bad": [
-                "solo funciona en Windows",
-                "no usa la memoria de la computadora",
-                "nunca necesita compilarse"
+                "El comienzo del algoritmo",
+                "Una decisión",
+                "La escritura de un resultado"
               ],
-              "bl": "Comprender"
+              "bl": "Recordar"
             },
             {
               "q": "Un <b>intérprete</b>…",
@@ -1241,16 +1331,6 @@
                 "<span class=\"mono\">start</span>",
                 "<span class=\"mono\">print</span>",
                 "<span class=\"mono\">init</span>"
-              ],
-              "bl": "Recordar"
-            },
-            {
-              "q": "¿Qué tipo primitivo guarda únicamente los valores <span class=\"mono\">true</span> o <span class=\"mono\">false</span>?",
-              "ok": "<span class=\"mono\">boolean</span>",
-              "bad": [
-                "<span class=\"mono\">char</span>",
-                "<span class=\"mono\">int</span>",
-                "<span class=\"mono\">String</span>"
               ],
               "bl": "Recordar"
             },
@@ -1317,26 +1397,6 @@
               "bl": "Recordar"
             },
             {
-              "q": "¿Para qué sirve la clase <span class=\"mono\">Scanner</span>?",
-              "ok": "Para leer los datos que el usuario escribe con el teclado",
-              "bad": [
-                "Para imprimir en la pantalla",
-                "Para dibujar diagramas de flujo",
-                "Para compilar el programa"
-              ],
-              "bl": "Recordar"
-            },
-            {
-              "q": "¿Cuál es el rango de valores del tipo <span class=\"mono\">byte</span>?",
-              "ok": "De −128 a 127",
-              "bad": [
-                "De 0 a 255",
-                "De −32,768 a 32,767",
-                "De 0 a 1"
-              ],
-              "bl": "Recordar"
-            },
-            {
               "q": "Un <b>paradigma de programación</b> es…",
               "ok": "un estilo o enfoque para escribir programas, por ejemplo el imperativo o el orientado a objetos",
               "bad": [
@@ -1351,104 +1411,104 @@
         "tipo": {
           "A": [
             {
-              "q": "Se quiere guardar la <b>edad</b> de una persona (de 0 a 120 años) usando la <b>menor memoria</b> posible. ¿Qué tipo primitivo conviene?",
-              "ok": "<span class=\"mono\">byte</span>",
+              "q": "¿Qué es un <b>tipo de dato</b>?",
+              "ok": "La clase de valores que puede guardar una variable (entero, real, carácter o lógico)",
               "bad": [
-                "<span class=\"mono\">long</span>",
-                "<span class=\"mono\">double</span>",
-                "<span class=\"mono\">boolean</span>"
+                "El nombre que se le da a una variable",
+                "El valor que guarda una variable en un momento dado",
+                "El tamaño en bytes de un programa"
               ],
-              "bl": "Aplicar"
+              "bl": "Recordar"
             },
             {
-              "q": "¿Qué tipo de dato conviene para guardar el <b>precio</b> de un producto con centavos, por ejemplo 249.90?",
-              "ok": "<span class=\"mono\">double</span>",
+              "q": "¿Qué es una <b>variable</b>?",
+              "ok": "Un espacio en la memoria con un nombre, donde se guarda un dato que puede cambiar",
               "bad": [
-                "<span class=\"mono\">int</span>",
-                "<span class=\"mono\">char</span>",
-                "<span class=\"mono\">boolean</span>"
+                "Un valor que nunca cambia durante el programa",
+                "Un tipo de dato",
+                "Una instrucción de salida"
               ],
-              "bl": "Aplicar"
+              "bl": "Recordar"
             }
           ],
           "B": [
             {
-              "q": "¿Qué tipo de dato conviene para guardar la <b>inicial</b> del nombre de una persona (una sola letra)?",
-              "ok": "<span class=\"mono\">char</span>",
+              "q": "En Excel, si sumo «1» + «1», ¿qué obtengo?",
+              "ok": "2, porque Excel convierte el texto «1» en número",
               "bad": [
-                "<span class=\"mono\">double</span>",
-                "<span class=\"mono\">int</span>",
-                "<span class=\"mono\">boolean</span>"
+                "«11»",
+                "#¡VALOR!",
+                "0"
               ],
-              "bl": "Aplicar"
+              "bl": "Comprender"
             },
             {
-              "q": "¿Qué tipo de dato conviene para guardar si un alumno <b>está inscrito o no</b>?",
-              "ok": "<span class=\"mono\">boolean</span>",
+              "q": "En Excel, si sumo 1 + «pedro», ¿qué obtengo?",
+              "ok": "#¡VALOR!, porque «pedro» no se puede convertir en número",
               "bad": [
-                "<span class=\"mono\">char</span>",
-                "<span class=\"mono\">float</span>",
-                "<span class=\"mono\">long</span>"
+                "«1pedro»",
+                "1",
+                "«pedro»"
               ],
-              "bl": "Aplicar"
+              "bl": "Comprender"
             }
           ],
           "C": [
             {
-              "q": "Se quiere guardar la <b>población mundial</b> (unos 8,000 millones de personas). El tipo <span class=\"mono\">int</span> llega hasta 2,147,483,647. ¿Qué tipo conviene?",
-              "ok": "<span class=\"mono\">long</span>",
+              "q": "En la suma 1 + «pedro», ¿qué <b>tipos de dato</b> son 1 y «pedro»?",
+              "ok": "1 es número y «pedro» es texto",
               "bad": [
-                "<span class=\"mono\">byte</span>",
-                "<span class=\"mono\">short</span>",
-                "<span class=\"mono\">char</span>"
+                "1 es texto y «pedro» es número",
+                "Los dos son números",
+                "Los dos son texto"
               ],
-              "bl": "Analizar"
+              "bl": "Recordar"
             },
             {
-              "q": "¿Qué tipo de dato conviene para guardar una <b>temperatura</b> como 36.7 °C?",
-              "ok": "<span class=\"mono\">double</span>",
+              "q": "En Excel, ¿qué <b>tipos de datos</b> puede guardar una celda?",
+              "ok": "Números, texto, valores lógicos y fechas",
               "bad": [
-                "<span class=\"mono\">int</span>",
-                "<span class=\"mono\">boolean</span>",
-                "<span class=\"mono\">char</span>"
+                "Solo números",
+                "Solo texto",
+                "Solo fórmulas"
               ],
-              "bl": "Aplicar"
+              "bl": "Recordar"
             }
           ]
         },
         "scan": {
           "A": [
             {
-              "q": "Con un objeto <span class=\"mono\">Scanner</span> llamado <span class=\"mono\">sc</span>, ¿qué método lee un <b>número entero</b>?",
-              "ok": "<span class=\"mono\">sc.nextInt()</span>",
+              "q": "¿Qué instrucción del pseudocódigo lee un dato desde el teclado?",
+              "ok": "Leer",
               "bad": [
-                "<span class=\"mono\">sc.nextDouble()</span>",
-                "<span class=\"mono\">sc.nextLine()</span>",
-                "<span class=\"mono\">System.out.println()</span>"
+                "Escribir",
+                "Asignar",
+                "Repetir"
               ],
               "bl": "Recordar"
             }
           ],
           "B": [
             {
-              "q": "Con un objeto <span class=\"mono\">Scanner</span> llamado <span class=\"mono\">sc</span>, ¿qué método lee un <b>número con decimales</b>?",
-              "ok": "<span class=\"mono\">sc.nextDouble()</span>",
+              "q": "En el pseudocódigo «Leer edad», ¿qué se guarda en la variable edad?",
+              "ok": "El dato que escribe el usuario",
               "bad": [
-                "<span class=\"mono\">sc.nextInt()</span>",
-                "<span class=\"mono\">sc.next()</span>",
-                "<span class=\"mono\">System.in</span>"
+                "El resultado de un cálculo",
+                "El texto «Leer edad»",
+                "Nada, solo se muestra"
               ],
               "bl": "Recordar"
             }
           ],
           "C": [
             {
-              "q": "¿Qué instrucción crea un objeto <span class=\"mono\">Scanner</span> para leer desde el teclado?",
-              "ok": "<span class=\"mono\">Scanner sc = new Scanner(System.in);</span>",
+              "q": "¿Qué hace la instrucción «Leer» en el pseudocódigo?",
+              "ok": "Lee un dato del teclado y lo guarda en una variable",
               "bad": [
-                "<span class=\"mono\">Scanner sc = System.out;</span>",
-                "<span class=\"mono\">import Scanner = teclado;</span>",
-                "<span class=\"mono\">int sc = new Scanner();</span>"
+                "Escribe un dato en la pantalla",
+                "Repite unas instrucciones",
+                "Toma una decisión"
               ],
               "bl": "Recordar"
             }
