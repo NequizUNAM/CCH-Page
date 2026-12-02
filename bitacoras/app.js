@@ -14,6 +14,7 @@
   'use strict';
 
   var R = window.MinutasRender;
+  var CLAVE_SESION = 'minutas-session';
 
   /* ---------------------------------------------------------------- */
   /* Estado                                                            */
@@ -139,8 +140,12 @@
     estado.sessionToken = '';
     estado.usuario = '';
     estado.rol = '';
-    try { sessionStorage.removeItem('minutas-session'); } catch (err) {
-      errorTexto = errorTexto || 'No se pudo limpiar la sesión local del navegador.';
+    try {
+      sessionStorage.removeItem(CLAVE_SESION);
+      localStorage.removeItem(CLAVE_SESION);
+    } catch (err) {
+      errorTexto = errorTexto ||
+        'No se pudo limpiar la sesión local del navegador.';
     }
     $('app-content').hidden = true;
     $('sesion-activa').hidden = true;
@@ -177,7 +182,12 @@
       estado.usuario = datos.usuario;
       estado.rol = datos.rol;
       try {
-        sessionStorage.setItem('minutas-session', JSON.stringify({
+        var almacenamiento = $('recordar-sesion').checked
+          ? localStorage : sessionStorage;
+        var otroAlmacenamiento = $('recordar-sesion').checked
+          ? sessionStorage : localStorage;
+        otroAlmacenamiento.removeItem(CLAVE_SESION);
+        almacenamiento.setItem(CLAVE_SESION, JSON.stringify({
           sessionToken: datos.sessionToken,
           usuario: datos.usuario,
           rol: datos.rol
@@ -226,7 +236,10 @@
     }
     var sesion;
     try {
-      sesion = JSON.parse(sessionStorage.getItem('minutas-session') || 'null');
+      sesion = JSON.parse(
+        localStorage.getItem(CLAVE_SESION) ||
+        sessionStorage.getItem(CLAVE_SESION) || 'null'
+      );
     } catch (err) {
       mostrarLogin('La sesión guardada no es válida. Inicia sesión de nuevo.');
       return;

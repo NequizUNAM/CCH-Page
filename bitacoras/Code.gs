@@ -284,8 +284,8 @@ function doPost(e) {
     if (!usuarioMinutasValido_(usuario)) {
       throw new Error('MINUTAS_NUEVO_USUARIO debe tener 3-64 caracteres: letras, números, punto, guion o guion bajo.');
     }
-    if (clave.length < 12 || clave.length > 256) {
-      throw new Error('MINUTAS_NUEVA_CLAVE debe tener entre 12 y 256 caracteres.');
+    if (clave.length < 9 || clave.length > 256) {
+      throw new Error('MINUTAS_NUEVA_CLAVE debe tener entre 9 y 256 caracteres.');
     }
     if (rol !== 'lector' && rol !== 'editor') {
       throw new Error('MINUTAS_NUEVO_ROL debe ser "lector" o "editor".');

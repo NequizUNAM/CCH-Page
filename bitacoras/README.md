@@ -79,7 +79,7 @@ requiere el ámbito `userinfo.email`.
    temporalmente:
    - `MINUTAS_NUEVO_USUARIO`: nombre de cuenta (3–64 letras, números,
      punto, guion o guion bajo).
-   - `MINUTAS_NUEVA_CLAVE`: contraseña de al menos 12 caracteres.
+   - `MINUTAS_NUEVA_CLAVE`: contraseña de al menos 9 caracteres.
    - `MINUTAS_NUEVO_ROL`: `lector` o `editor`.
 4. Selecciona y ejecuta `crearUsuarioMinutasDesdePropiedades`. La
    función guarda sal y hash en `MINUTAS_CUENTAS_JSON` y elimina las
@@ -124,12 +124,18 @@ frontend y endpoint. Después, sincroniza y compila Android con
 `npm run android:sync` o `npm run android:apk`.
 
 El login propio evita depender de una sesión Google embebida en la APK.
-La sesión se conserva en `sessionStorage` del navegador/WebView y se
-revoca al cerrar sesión; si se limpia el almacenamiento, vuelve a
-iniciarse sesión.
+Por defecto, la sesión se conserva en `sessionStorage`. Si se marca
+“Recordar mi sesión”, el navegador guarda el usuario y el token de sesión
+en `localStorage` por hasta 6 horas; nunca guarda la contraseña. El token
+es una credencial temporal, así que no marques la opción en dispositivos
+compartidos. Cerrar sesión elimina la sesión guardada.
 
 ## Funcionalidad
 
+- **Acceso:** login propio con cuenta `lector` o `editor`; las cuentas
+  nuevas y las contraseñas restablecidas requieren mínimo 9 caracteres.
+  La opción de recordar conserva la sesión temporal y el usuario, nunca
+  la contraseña.
 - **Minutas:** vista inicial en tabla, alternable a tarjetas; filtros,
   búsqueda y orden cronológico funcionan en ambas vistas. Al abrir un
   registro se muestra un modal. Los editores autorizados pueden cambiar

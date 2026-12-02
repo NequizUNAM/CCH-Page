@@ -36,7 +36,13 @@
       <div class="mb-3">
         <label class="form-label" for="login-clave">Contraseña</label>
         <input class="form-control" type="password" id="login-clave"
-          autocomplete="current-password" minlength="12" maxlength="256" required>
+          autocomplete="current-password" minlength="9" maxlength="256" required>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="recordar-sesion">
+        <label class="form-check-label" for="recordar-sesion">
+          Recordar mi sesión en este dispositivo (no guarda la contraseña)
+        </label>
       </div>
       <div id="login-error" class="alert alert-danger" role="alert" hidden></div>
       <button type="submit" class="btn btn-primary w-100" id="login-submit">Entrar</button>
