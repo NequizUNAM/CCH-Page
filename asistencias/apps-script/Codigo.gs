@@ -3664,7 +3664,16 @@ function groupData_(params) {
   refreshExamColumns_(idCurso);
   const result = computeCourse_(idCurso);
   const names = studentNames_();
-  const commentCounts = commentCounts_();
+  const commentsByCuenta = {};
+  const commentCounts = {};
+  allComments_().forEach(comment => {
+    commentCounts[comment.cuenta] = (commentCounts[comment.cuenta] || 0) + 1;
+    if (comment.idCurso && comment.idCurso !== idCurso) return;
+    (commentsByCuenta[comment.cuenta] || (commentsByCuenta[comment.cuenta] = [])).push(comment);
+  });
+  Object.keys(commentsByCuenta).forEach(cuenta => {
+    commentsByCuenta[cuenta].sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
+  });
   const links = studentLinks_(idCurso, result.group.ciclo);
   const statusOf = {};
   studentRecords_().forEach(r => { if (r.course === idCurso && r.status) statusOf[r.cuenta] = r.status; });
@@ -3695,7 +3704,7 @@ function groupData_(params) {
         comments: commentCounts[s.cuenta] || 0,
         status: statusOf[s.cuenta] || "",
         // Textos de comentarios (de este grupo o generales) para las sugerencias PSI. Solo admin.
-        notas: commentsFor_(s.cuenta).filter(c => !c.idCurso || c.idCurso === idCurso).map(c => c.texto),
+        notas: (commentsByCuenta[s.cuenta] || []).map(c => c.texto),
         links: links[s.cuenta] || []
       });
     }),
@@ -3710,7 +3719,20 @@ function groupData_(params) {
           calificacion: t.calificacion,
           evidence: projectEvidenceForTeam_(t.id, true)
         }))
-        .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }))
+        .sort((a, b) => {
+          if (a.evidence && b.evidence) {
+            const aDate = a.evidence.enviado || "";
+            const bDate = b.evidence.enviado || "";
+            if (aDate !== bDate) return aDate.localeCompare(bDate);
+          } else if (a.evidence !== null && b.evidence === null) {
+            return -1;
+          } else if (a.evidence === null && b.evidence !== null) {
+            return 1;
+          } else if (a.registrado !== b.registrado) {
+            return (a.registrado || "").localeCompare(b.registrado || "");
+          }
+          return a.nombre.localeCompare(b.nombre, "es", { numeric: true });
+        })
     }))
   };
 }

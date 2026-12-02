@@ -152,6 +152,14 @@ const Fmt = {
     const d = new Date(iso);
     return isNaN(d) ? iso : d.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
   },
+  dateTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleString("es-MX", {
+      day: "numeric", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
+  },
   escape(text) {
     return String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },
@@ -3285,7 +3293,7 @@ const Admin = {
         h("div", { class: "card-body" },
           h("div", { class: "mb-3" }, p.rubros.map(r => h("span", { class: "chip", text: r }))),
           p.teams.length
-            ? (mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map(t => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t)))))
+            ? (mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
             : h("p", { class: "text-body-secondary small", text: "Sin equipos registrados." }),
           without.length ? h("details", { class: "mt-3" },
             h("summary", { class: "small text-body-secondary", text: `${without.length} alumno(s) sin equipo` }),
@@ -3299,14 +3307,17 @@ const Admin = {
     const max = 5 * project.rubros.length;
     return h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch mb-0" },
       h("thead", {}, h("tr", {},
-        h("th", { class: "text-start", text: "Equipo" }), h("th", { class: "text-start", text: "Integrantes" }),
+        h("th", { text: "#" }), h("th", { class: "text-start", text: "Equipo" }), h("th", { class: "text-start", text: "Integrantes" }),
+        h("th", { class: "text-start", text: "Entrega" }),
         project.rubros.map(r => h("th", { title: r, text: r.length > 14 ? r.slice(0, 13) + "…" : r })),
         h("th", { text: "★" }), h("th", { text: "Calif." }), h("th", { class: "text-start", text: "Observaciones" }), h("th", { text: "" }))),
-      h("tbody", {}, project.teams.map(t => {
+      h("tbody", {}, project.teams.map((t, i) => {
         const total = project.rubros.reduce((sum, r) => sum + (Number(t.stars[r]) || 0), 0);
         return h("tr", {},
+          h("td", { class: "text-body-secondary", text: String(i + 1) }),
           h("td", { class: "text-start fw-semibold", text: t.nombre }),
           h("td", { class: "text-start small", style: { whiteSpace: "normal", minWidth: "180px", maxWidth: "260px" }, text: t.members.map(m => (m.nombre || m.cuenta).split(" ").slice(0, 2).join(" ")).join(", ") }),
+          h("td", { class: "small", text: t.evidence ? Fmt.dateTime(t.evidence.enviado) : "Pendiente" }),
           project.rubros.map(r => h("td", { text: t.stars[r] ? "★".repeat(t.stars[r]) : "—", class: "stars-text" })),
           h("td", { class: "small text-body-secondary", text: `${total}/${max}` }),
           h("td", {}, t.calificacion === null ? h("span", { class: "badge text-bg-light border", text: "—" }) : h("span", { class: `badge ${t.calificacion < CONFIG.RISK_THRESHOLD ? "text-bg-danger" : "text-bg-success"}`, text: Fmt.grade(t.calificacion) })),
@@ -3326,7 +3337,7 @@ const Admin = {
       Admin.projStep[project.id] = i;
       const team = project.teams[i];
       const graded = project.teams.filter(t => t.calificacion !== null).length;
-      const card = Admin.teamCard(project, team, () => { Admin.projStep[project.id] = Math.min(i + 1, n - 1); });
+      const card = Admin.teamCard(project, team, () => { Admin.projStep[project.id] = Math.min(i + 1, n - 1); }, i + 1);
       holder.replaceChildren(
         h("div", { class: "d-flex align-items-center justify-content-between gap-2 mb-2" },
           h("button", { class: "btn btn-outline-secondary step-nav", type: "button", disabled: i === 0, "aria-label": "Equipo anterior", onclick: () => go(i - 1) }, icon("chevron-left")),
@@ -3360,7 +3371,7 @@ const Admin = {
   },
 
   /** Tarjeta editable de un equipo. onSaved: se llama tras guardar (p. ej. cerrar el modal). */
-  teamCard(project, team, onSaved) {
+  teamCard(project, team, onSaved, order) {
     const stars = Object.assign({}, team.stars);
     const obs = h("textarea", { class: "form-control form-control-sm", rows: "2", placeholder: "Observaciones (solo para ti; los alumnos no las ven)", maxlength: "1000" });
     obs.value = team.observaciones || "";
@@ -3385,11 +3396,15 @@ const Admin = {
 
     return h("div", { class: "card card-soft h-100" }, h("div", { class: "card-body p-3" },
       h("div", { class: "d-flex justify-content-between align-items-start mb-2" },
-        h("div", {}, h("div", { class: "fw-semibold", text: team.nombre }),
+        h("div", {}, h("div", { class: "fw-semibold", text: order ? `${order}. ${team.nombre}` : team.nombre }),
           h("div", { class: "small text-body-secondary", text: team.calificacion === null ? "Sin calificar" : `Guardada: ${Fmt.grade(team.calificacion)}` })),
         preview),
       h("ul", { class: "list-unstyled small mb-2" }, team.members.map(m => h("li", { class: "text-truncate" }, h("span", { class: "mono me-1", text: m.cuenta }), m.nombre))),
-        team.evidence ? h("a", { class: "btn btn-sm btn-outline-primary mb-2", href: team.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), team.evidence.archivo || "Abrir evidencia PDF") : null,
+        team.evidence
+          ? h("div", { class: "d-flex flex-wrap align-items-center gap-2 mb-2" },
+              h("span", { class: "badge text-bg-success", text: `${order ? `Entrega ${order} · ` : ""}${Fmt.dateTime(team.evidence.enviado)}` }),
+              h("a", { class: "btn btn-sm btn-outline-primary", href: team.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), team.evidence.archivo || "Abrir evidencia PDF"))
+          : h("span", { class: "badge text-bg-secondary mb-2", text: "Aún no sube proyecto" }),
       h("div", { class: "mb-2" }, project.rubros.map(r => h("div", { class: "rubric-row small" }, h("span", { text: r }),
         Parts.starsInput(stars[r] || 0, n => { stars[r] = n; paintPreview(); }, r)))),
       obs,
