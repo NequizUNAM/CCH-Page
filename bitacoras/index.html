@@ -60,6 +60,14 @@
     <h2 id="titulo-proyectos">Proyectos</h2>
     <div class="table-responsive proyectos-tabla-wrap">
       <table class="table table-hover align-middle proyectos-tabla">
+        <colgroup>
+          <col class="col-folio">
+          <col class="col-proyecto">
+          <col class="col-minutas">
+          <col class="col-pendientes">
+          <col class="col-hitos">
+          <col class="col-accion">
+        </colgroup>
         <thead>
           <tr>
             <th scope="col">Folio</th>
@@ -67,12 +75,19 @@
             <th scope="col">Minutas</th>
             <th scope="col">Pendientes abiertos</th>
             <th scope="col">Hitos</th>
-            <th scope="col"><span class="visually-hidden">Abrir</span></th>
+            <th scope="col">Acción</th>
           </tr>
         </thead>
         <tbody id="lista-proyectos"></tbody>
       </table>
     </div>
+    <nav id="proyectos-paginacion" class="proyectos-paginacion" aria-label="Páginas de proyectos" hidden>
+      <span data-pagina-resumen aria-live="polite"></span>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Navegar proyectos">
+        <button type="button" class="btn btn-outline-secondary" data-pagina-anterior>Anterior</button>
+        <button type="button" class="btn btn-outline-secondary" data-pagina-siguiente>Siguiente</button>
+      </div>
+    </nav>
   </section>
 
   <section id="vista-proyecto" aria-labelledby="proyecto-nombre" hidden>
@@ -126,7 +141,7 @@
 
       <div id="tabla-sesiones-wrap" class="table-responsive">
         <table class="table table-hover align-middle tabla-minutas">
-          <thead><tr><th>Fecha</th><th>Tipo</th><th>Minuta</th><th>Sesión</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Tipo</th><th>Minuta</th><th>Sesión</th><th>Adjuntos</th><th>Acciones</th></tr></thead>
           <tbody id="tabla-sesiones"></tbody>
         </table>
       </div>
@@ -206,6 +221,35 @@
   </div>
 </div>
 
+<div class="modal fade" id="modal-galeria" tabindex="-1" aria-labelledby="modal-galeria-titulo" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-xl">
+    <div class="modal-content galeria-modal">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="modal-galeria-titulo">Imágenes adjuntas</h2>
+        <button type="button" class="btn-close galeria-cerrar" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="galeria-visor">
+          <button type="button" class="btn btn-light galeria-control" id="galeria-anterior" aria-label="Imagen anterior">
+            <span aria-hidden="true">‹</span>
+          </button>
+          <img id="galeria-imagen" alt="" src="">
+          <button type="button" class="btn btn-light galeria-control" id="galeria-siguiente" aria-label="Imagen siguiente">
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <div class="galeria-pie">
+          <span id="galeria-nombre"></span>
+          <div class="galeria-datos">
+            <a id="galeria-enlace" href="#" target="_blank" rel="noopener noreferrer">Abrir en Drive ↗</a>
+            <span id="galeria-contador" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script id="plantilla-tabla-minutas" type="text/x-jsrender">
   {{for sesiones}}
   <tr>
@@ -213,6 +257,7 @@
     <td><span class="badge text-bg-light fw-normal">{{>tipo}}</span></td>
     <td><div class="fw-semibold">{{>titulo}}</div><div class="small text-secondary">{{>resumen}}</div></td>
     <td>{{>numero}}</td>
+    <td><div class="adjuntos-sesion" data-adjuntos-sesion="{{>indice}}"></div></td>
     <td><button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="{{>indice}}">{{>accion}}</button></td>
   </tr>
   {{/for}}
