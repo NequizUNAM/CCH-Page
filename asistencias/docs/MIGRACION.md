@@ -77,9 +77,9 @@ La migración ya se ejecutó en tu hoja y **ya no forma parte del código**.
 
 ### Evidencias PDF de hasta 100 MB
 
-Actualiza `Codigo.gs` y publica una **nueva versión** del Web App; también actualiza `script.js` en la web y `apk/www/asistencias/script.js` en la APK. En el primer uso, Apps Script puede pedir al propietario autorizar las solicitudes a Drive. Las cargas se envían en bloques y el archivo permanece privado en `Evidencias_Alumnos`; al acceder a `W_Evidencias`, se agregan automáticamente las columnas nuevas sin borrar datos.
+Actualiza `Codigo.gs` y publica una **nueva versión** del Web App; también actualiza `script.js` en la web y `apk/www/asistencias/script.js` en la APK. En el primer uso, Apps Script puede pedir al propietario autorizar las solicitudes a Drive. Las cargas se envían en bloques y los archivos se guardan en `Evidencias_Alumnos`; solo los integrantes del equipo reciben permiso de lector para abrir el PDF. Verifica que cada integrante tenga en `Students` el correo de Google que usa para Drive. Los PDFs ya enviados reciben los permisos la próxima vez que un integrante abra su página. Al acceder a `W_Evidencias`, se agregan automáticamente las columnas nuevas sin borrar datos.
 
-- Un equipo registrado puede subir **un PDF por proyecto**. Todos sus integrantes pueden consultarlo.
+- Un equipo registrado puede subir **un PDF por proyecto**. Todos sus integrantes pueden abrirlo como lectores desde su página; los permisos se sincronizan con la lista actual del equipo.
 - Cada alumno puede subir **un PDF por grupo y actividad extracurricular** (el nombre de la actividad identifica el cupo).
 - En **Admin → Evidencias**, elimina una evidencia para enviarla a la papelera de Drive y liberar el cupo para una nueva carga.
 

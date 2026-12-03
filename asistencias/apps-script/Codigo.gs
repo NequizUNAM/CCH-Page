@@ -2882,6 +2882,13 @@ function deleteProject_(params) {
   const idCurso = cleanText_((Db.read(WEB.PROJECTS).rows.find(r => cleanText_(r.ID) === id) || {}).ID_Curso);
 
   const teamIds = new Set(Db.read(WEB.TEAMS).rows.filter(r => cleanText_(r.ID_Proyecto) === id).map(r => cleanText_(r.ID_Equipo)));
+  evidenceRows_().filter(e => teamIds.has(e.teamId) && e.tipo === "Proyecto").forEach(e => {
+    const fileId = evidenceDriveFileId_(e);
+    if (fileId) {
+      syncProjectEvidenceViewers_(fileId, []);
+      forgetProjectEvidenceViewers_(fileId);
+    }
+  });
   Db.writeAll(WEB.PROJECTS, Db.read(WEB.PROJECTS).rows.filter(r => cleanText_(r.ID) !== id));
   Db.writeAll(WEB.TEAMS, Db.read(WEB.TEAMS).rows.filter(r => cleanText_(r.ID_Proyecto) !== id));
   Db.writeAll(WEB.TEAM_EVALS, Db.read(WEB.TEAM_EVALS).rows.filter(r => !teamIds.has(cleanText_(r.ID_Equipo))));
@@ -2936,6 +2943,9 @@ function registerTeamCore_(opts) {
 
   const teamId = opts.replaceTeamId || shortId_();
   if (opts.replaceTeamId) {
+    const evidence = evidenceRows_().find(e => e.teamId === teamId && e.tipo === "Proyecto");
+    const fileId = evidence && evidenceDriveFileId_(evidence);
+    if (fileId) syncProjectEvidenceViewers_(fileId, cuentas);
     Db.writeAll(WEB.TEAMS, Db.read(WEB.TEAMS).rows.filter(r => cleanText_(r.ID_Equipo) !== teamId));
   }
 
@@ -2983,6 +2993,12 @@ function deleteTeam_(params) {
   const id = cleanText_(params.teamId);
   if (!id) throw new Error("Falta el equipo.");
   const idCurso = cleanText_((Db.read(WEB.TEAMS).rows.find(r => cleanText_(r.ID_Equipo) === id) || {}).ID_Curso);
+  const evidence = evidenceRows_().find(e => e.teamId === id && e.tipo === "Proyecto");
+  const fileId = evidence && evidenceDriveFileId_(evidence);
+  if (fileId) {
+    syncProjectEvidenceViewers_(fileId, []);
+    forgetProjectEvidenceViewers_(fileId);
+  }
   Db.writeAll(WEB.TEAMS, Db.read(WEB.TEAMS).rows.filter(r => cleanText_(r.ID_Equipo) !== id));
   Db.writeAll(WEB.TEAM_EVALS, Db.read(WEB.TEAM_EVALS).rows.filter(r => cleanText_(r.ID_Equipo) !== id));
   return { idCurso, message: "Equipo eliminado." };
@@ -3029,13 +3045,14 @@ function saveTeamEval_(params) {
 // (p. ej. Parcial 2), o "Rechazada". Los puntos aplicados se suman a la
 // calificación de ese componente (tope: su máximo) y el alumno ve un
 // aviso sobre esa calificación.
-// Los archivos se guardan PRIVADOS en tu Drive, en la carpeta
-// Evidencias_Alumnos junto a la hoja de cálculo.
+// Los archivos se guardan en Evidencias_Alumnos; solo los integrantes del
+// equipo reciben permiso de lector para consultar el PDF.
 // ============================================================
 
 const EVIDENCE_STATES = ["Pendiente", "Aplicada", "Rechazada"];
 const EVIDENCE_UPLOAD_PREFIX = "CCH_EVIDENCE_UPLOAD_";
 const EVIDENCE_SLOT_PREFIX = "CCH_EVIDENCE_SLOT_";
+const PROJECT_VIEWERS_PROPERTY_PREFIX = "CCH_PROJECT_VIEWERS_";
 
 function beginEvidenceUpload_(params, ctx) {
   const cuenta = ctx.cuenta;
@@ -3254,6 +3271,11 @@ function completeEvidenceUpload_(uploadId, upload, property, props, response) {
     return withScriptLock_(() => {
       if (props.getProperty(upload.slotProperty) !== uploadId) throw new Error("El espacio de evidencia ya no está reservado para esta carga.");
       validateEvidenceUploadTarget_(upload);
+      if (upload.teamId) {
+        const team = teamsFor_(upload.idCurso).find(t => t.id === upload.teamId && t.projectId === upload.projectId);
+        if (!team) throw new Error("El equipo ya no existe. El PDF no se guardó.");
+        syncProjectEvidenceViewers_(file.id, team.members);
+      }
       const url = file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`;
       const evidenceId = shortId_();
       Db.append(WEB.EVIDENCE, [{
@@ -3273,6 +3295,7 @@ function completeEvidenceUpload_(uploadId, upload, property, props, response) {
     });
   } catch (error) {
     if (!saved) {
+      forgetProjectEvidenceViewers_(file.id);
       try { DriveApp.getFileById(file.id).setTrashed(true); }
       catch (cleanupError) { console.error(`No se pudo limpiar el PDF incompleto ${file.id}: ${cleanupError.message}`); }
     }
@@ -3372,11 +3395,52 @@ function evidenceRows_() {
   }));
 }
 
-function projectEvidenceForTeam_(teamId, includeUrl) {
+function projectEvidenceForTeam_(teamId, includeUrl, memberAccounts) {
   const evidence = evidenceRows_().find(e => e.teamId === teamId && e.tipo === "Proyecto");
-  return evidence ? {
-    id: evidence.id, url: includeUrl ? evidence.url : "", archivo: evidence.archivo, enviado: evidence.enviado
-  } : null;
+  if (!evidence) return null;
+  const fileId = evidenceDriveFileId_(evidence);
+  if (includeUrl && memberAccounts) {
+    if (!fileId) throw new Error("No se encontró el PDF de evidencia del equipo en Drive.");
+    syncProjectEvidenceViewers_(fileId, memberAccounts);
+  }
+  return {
+    id: evidence.id,
+    url: includeUrl ? (evidence.url || `https://drive.google.com/file/d/${fileId}/view`) : "",
+    archivo: evidence.archivo,
+    enviado: evidence.enviado
+  };
+}
+
+function evidenceDriveFileId_(evidence) {
+  const match = cleanText_(evidence.url).match(/^https?:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
+  return evidence.fileId || (match ? match[1] : "");
+}
+
+function syncProjectEvidenceViewers_(fileId, accounts) {
+  const emails = Array.from(new Set(accounts.map(account => {
+    const record = studentRecords_().find(r => r.cuenta === account && r.email);
+    if (!record) throw new Error(`Falta el correo del integrante ${account} en la hoja Students; no se puede dar acceso de lector al PDF.`);
+    const email = cleanText_(record.email).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error(`El correo de ${account} en la hoja Students no es válido; no se puede dar acceso de lector al PDF.`);
+    }
+    return email;
+  }))).sort();
+
+  const props = PropertiesService.getScriptProperties();
+  const property = PROJECT_VIEWERS_PROPERTY_PREFIX + fileId;
+  const previous = parseJson_(props.getProperty(property), []);
+  const previousEmails = Array.isArray(previous) ? previous.map(cleanText_).filter(Boolean) : [];
+  if (JSON.stringify(emails) === JSON.stringify(previousEmails)) return;
+
+  const file = DriveApp.getFileById(fileId);
+  previousEmails.filter(email => !emails.includes(email)).forEach(email => file.removeViewer(email));
+  emails.forEach(email => file.addViewer(email));
+  props.setProperty(property, JSON.stringify(emails));
+}
+
+function forgetProjectEvidenceViewers_(fileId) {
+  if (fileId) PropertiesService.getScriptProperties().deleteProperty(PROJECT_VIEWERS_PROPERTY_PREFIX + fileId);
 }
 
 /** cuenta → idComponente → [{ id, titulo, puntos, aplicado }] (solo "Aplicada"). */
@@ -3480,8 +3544,7 @@ function deleteEvidence_(params) {
   const evidence = evidenceRows_().find(e => e.id === cleanText_(params.id));
   if (!evidence) throw new Error("La evidencia ya fue eliminada.");
 
-  const driveMatch = evidence.url.match(/^https?:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
-  const driveId = evidence.fileId || (driveMatch ? driveMatch[1] : "");
+  const driveId = evidenceDriveFileId_(evidence);
   if (driveId) {
     const file = DriveApp.getFileById(driveId);
     if (!file.isTrashed()) {
@@ -3494,6 +3557,7 @@ function deleteEvidence_(params) {
       if (!belongsToEvidenceFolder) throw new Error("El archivo no está en la carpeta de evidencias; no se eliminó.");
       file.setTrashed(true);
     }
+    forgetProjectEvidenceViewers_(driveId);
   }
 
   const table = Db.read(WEB.EVIDENCE);
@@ -3561,7 +3625,7 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
         stars: team.eval ? team.eval.stars : null,
         observaciones: team.eval ? team.eval.observaciones : "",
         calificacion: team.calificacion,
-        evidence: projectEvidenceForTeam_(team.id, admin)
+        evidence: projectEvidenceForTeam_(team.id, true, admin ? null : team.members)
       } : null
     };
   });
