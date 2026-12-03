@@ -2945,7 +2945,10 @@ function registerTeamCore_(opts) {
   if (opts.replaceTeamId) {
     const evidence = evidenceRows_().find(e => e.teamId === teamId && e.tipo === "Proyecto");
     const fileId = evidence && evidenceDriveFileId_(evidence);
-    if (fileId) syncProjectEvidenceViewers_(fileId, cuentas);
+    if (fileId) {
+      ensureProjectEvidenceViewOnly_(fileId);
+      syncProjectEvidenceViewers_(fileId, cuentas);
+    }
     Db.writeAll(WEB.TEAMS, Db.read(WEB.TEAMS).rows.filter(r => cleanText_(r.ID_Equipo) !== teamId));
   }
 
@@ -3053,6 +3056,7 @@ const EVIDENCE_STATES = ["Pendiente", "Aplicada", "Rechazada"];
 const EVIDENCE_UPLOAD_PREFIX = "CCH_EVIDENCE_UPLOAD_";
 const EVIDENCE_SLOT_PREFIX = "CCH_EVIDENCE_SLOT_";
 const PROJECT_VIEWERS_PROPERTY_PREFIX = "CCH_PROJECT_VIEWERS_";
+const PROJECT_VIEW_ONLY_PROPERTY_PREFIX = "CCH_PROJECT_VIEW_ONLY_";
 
 function beginEvidenceUpload_(params, ctx) {
   const cuenta = ctx.cuenta;
@@ -3274,6 +3278,7 @@ function completeEvidenceUpload_(uploadId, upload, property, props, response) {
       if (upload.teamId) {
         const team = teamsFor_(upload.idCurso).find(t => t.id === upload.teamId && t.projectId === upload.projectId);
         if (!team) throw new Error("El equipo ya no existe. El PDF no se guardó.");
+        ensureProjectEvidenceViewOnly_(file.id);
         syncProjectEvidenceViewers_(file.id, team.members);
       }
       const url = file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`;
@@ -3401,11 +3406,12 @@ function projectEvidenceForTeam_(teamId, includeUrl, memberAccounts) {
   const fileId = evidenceDriveFileId_(evidence);
   if (includeUrl && memberAccounts) {
     if (!fileId) throw new Error("No se encontró el PDF de evidencia del equipo en Drive.");
+    ensureProjectEvidenceViewOnly_(fileId);
     syncProjectEvidenceViewers_(fileId, memberAccounts);
   }
   return {
     id: evidence.id,
-    url: includeUrl ? (evidence.url || `https://drive.google.com/file/d/${fileId}/view`) : "",
+    url: includeUrl && !memberAccounts ? (evidence.url || `https://drive.google.com/file/d/${fileId}/view`) : "",
     previewUrl: includeUrl && fileId ? `https://drive.google.com/file/d/${fileId}/preview` : "",
     archivo: evidence.archivo,
     enviado: evidence.enviado
@@ -3441,7 +3447,33 @@ function syncProjectEvidenceViewers_(fileId, accounts) {
 }
 
 function forgetProjectEvidenceViewers_(fileId) {
-  if (fileId) PropertiesService.getScriptProperties().deleteProperty(PROJECT_VIEWERS_PROPERTY_PREFIX + fileId);
+  if (!fileId) return;
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(PROJECT_VIEWERS_PROPERTY_PREFIX + fileId);
+  props.deleteProperty(PROJECT_VIEW_ONLY_PROPERTY_PREFIX + fileId);
+}
+
+function ensureProjectEvidenceViewOnly_(fileId) {
+  const props = PropertiesService.getScriptProperties();
+  const property = PROJECT_VIEW_ONLY_PROPERTY_PREFIX + fileId;
+  if (props.getProperty(property) === "true") return;
+
+  const response = UrlFetchApp.fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,copyRequiresWriterPermission`,
+    {
+      method: "patch",
+      contentType: "application/json; charset=UTF-8",
+      headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` },
+      payload: JSON.stringify({ copyRequiresWriterPermission: true }),
+      muteHttpExceptions: true
+    }
+  );
+  const status = response.getResponseCode();
+  if (status < 200 || status >= 300) {
+    console.error(`Drive no pudo restringir el PDF ${fileId} (HTTP ${status}).`);
+    throw new Error("Drive no pudo restringir la descarga, copia e impresión del PDF. Inténtalo de nuevo.");
+  }
+  props.setProperty(property, "true");
 }
 
 /** cuenta → idComponente → [{ id, titulo, puntos, aplicado }] (solo "Aplicada"). */

@@ -1865,22 +1865,14 @@ const Student = {
                         loading: "eager",
                         style: { height: "70vh", background: "#f8f9fa" }
                       });
-                      const openDrive = h("a", {
-                        class: "btn btn-sm btn-outline-secondary mt-2",
-                        href: t.evidence.previewUrl,
-                        target: "_blank",
-                        rel: "noopener noreferrer"
-                      }, icon("box-arrow-up-right", "me-1"), "Abrir vista previa en Google Drive");
                       UI.modal({
                         title: [icon("file-earmark-pdf", "me-2"), t.evidence.archivo || project.nombre],
-                        body: h("div", {}, preview, h("div", { class: "text-end" }, openDrive)),
+                        body: preview,
                         size: "modal-xl"
                       });
                     }
                   }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Ver evidencia PDF")
-                : t.evidence.url
-                ? h("a", { class: "btn btn-sm btn-outline-primary", href: t.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Abrir evidencia PDF")
-                : h("div", { class: "small" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Evidencia PDF recibida"),
+                : h("div", { class: "small" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Vista previa no disponible"),
               h("div", { class: "small text-body-secondary mt-1", text: `Subida ${Fmt.date(t.evidence.enviado)}` }))
             : Student.projectEvidenceForm(project, course, t),
           h("div", { class: "form-text mt-2" }, icon("lock", "me-1"), "Equipo registrado. Solo tu profesor puede modificarlo."),
