@@ -81,7 +81,8 @@ Actualiza `Codigo.gs` y publica una **nueva versión** del Web App; también act
 
 - Un equipo registrado puede subir **un PDF por proyecto**. Todos sus integrantes pueden verlo como lectores desde su página; los permisos se sincronizan con la lista actual del equipo.
 - Cada alumno puede subir **un PDF por grupo y actividad extracurricular** (el nombre de la actividad identifica el cupo).
-- En **Admin → Evidencias**, elimina una evidencia para enviarla a la papelera de Drive y liberar el cupo para una nueva carga.
+- La pestaña **Extracurriculares** muestra solo actividades; los proyectos finales se consultan exclusivamente en **Proyectos**.
+- En **Admin → Extracurriculares**, elimina una evidencia para enviarla a la papelera de Drive y liberar el cupo para una nueva carga. Los PDFs de proyectos se gestionan en **Admin → Proyectos**.
 
 ### Calificaciones de Estadística (una sola vez)
 
@@ -296,7 +297,7 @@ Si das de alta alumnos directamente en la hoja, escribe en la columna `Course` e
 | Asistencia | Ver ✓ ✗ J, capturar calificaciones, alternar entre tabla completa y ponderaciones, **Exportar** (PSI, plantilla, importación o reporte Excel), **Nuevo alumno**, clic en un nombre para ver su **ficha** |
 | Pase de lista | ✓ ✗ J por fecha (también escribe en Attendance Log) |
 | Ponderaciones | Calificaciones y evaluación |
-| Evidencias | Lo que suben los alumnos en **Extracurriculares**; vista Tarjetas o Tabla (Revisar abre un modal) |
+| Extracurriculares | Lo que suben los alumnos; vista Tarjetas o Tabla (Revisar abre un modal). Los proyectos se gestionan por separado en **Proyectos**. |
 | Proyectos | Vista **Tarjetas** (editas ahí mismo) o **Tabla** (Editar abre un modal) |
 | Alumnos | Buscar a cualquier alumno, de cualquier ciclo |
 | Grupos | Ligar hojas, **Nuevo grupo** (crea Course + Reporte_) y **Enlaces para alumnos** |
@@ -318,6 +319,6 @@ Si das de alta alumnos directamente en la hoja, escribe en la columna `Course` e
 
 **Ficha — resumen de atención arriba.** Al abrir la ficha, arriba del detalle del grupo aparece una franja: «En riesgo», «Atención» o «Sin riesgo aparente», con el motivo, el promedio, el % de asistencia, las faltas y la derivación que sugeriría PSI (por ejemplo: «PSI: Dejó de asistir · riesgo alto»). Se actualiza al cambiar de grupo y al pasar asistencia.
 
-**Ficha — secciones plegables.** Comentarios sigue abierto (ahí está el formulario para agregar), pero Evidencias, Inscripciones y Ciclos anteriores arrancan cerrados: toca el título para desplegarlos.
+**Ficha — secciones plegables.** Comentarios sigue abierto (ahí está el formulario para agregar), pero Extracurriculares, Inscripciones y Ciclos anteriores arrancan cerrados: toca el título para desplegarlos.
 
 **Vista 2 · Ponderaciones — Final, Estricta y Entera fijas a la derecha.** Al desplazar la tabla a la derecha para ver los componentes, las tres columnas de resultado ya no se pierden: quedan fijas en el borde derecho.

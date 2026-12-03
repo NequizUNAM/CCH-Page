@@ -3496,7 +3496,7 @@ function evidenceForStudent_(cuenta) {
   Db.read(WEB.COMPONENTS).rows.forEach(r => { compNames[cleanText_(r.ID)] = cleanText_(r.Nombre); });
 
   return evidenceRows_()
-    .filter(e => !e.teamId && e.cuenta === cuenta)
+    .filter(e => !e.teamId && e.cuenta === cuenta && !/proyecto/i.test(e.tipo))
     .map(e => ({
       id: e.id, idCurso: e.idCurso, grupo: groups[e.idCurso] ? groups[e.idCurso].label : e.idCurso,
       tipo: e.tipo, titulo: e.titulo, descripcion: e.descripcion, archivo: e.archivo,
@@ -3524,7 +3524,7 @@ function listEvidence_(params) {
   });
 
   const items = evidenceRows_()
-    .filter(e => (!estado || e.estado === estado) && (!idCurso || e.idCurso === idCurso))
+    .filter(e => !e.teamId && !/proyecto/i.test(e.tipo) && (!estado || e.estado === estado) && (!idCurso || e.idCurso === idCurso))
     .map(e => {
       const item = Object.assign({}, e, {
         nombre: names[e.cuenta] || "",
@@ -3714,7 +3714,7 @@ function adminBootstrap_() {
   const courses = courseMap_();
   const counts = {};
   studentRecords_().forEach(r => { counts[r.course] = (counts[r.course] || 0) + 1; });
-  const pending = evidenceRows_().filter(e => e.estado === "Pendiente").length;
+  const pending = evidenceRows_().filter(e => !e.teamId && !/proyecto/i.test(e.tipo) && e.estado === "Pendiente").length;
 
   return {
     groups: Object.values(groups)
