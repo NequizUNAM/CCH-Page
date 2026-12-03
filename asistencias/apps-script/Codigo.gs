@@ -3406,6 +3406,7 @@ function projectEvidenceForTeam_(teamId, includeUrl, memberAccounts) {
   return {
     id: evidence.id,
     url: includeUrl ? (evidence.url || `https://drive.google.com/file/d/${fileId}/view`) : "",
+    previewUrl: includeUrl && fileId ? `https://drive.google.com/file/d/${fileId}/preview` : "",
     archivo: evidence.archivo,
     enviado: evidence.enviado
   };
