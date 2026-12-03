@@ -1795,10 +1795,11 @@ const Student = {
 
   renderEvidence() {
     const data = Student.data;
-    const typeIcon = { Extracurricular: "trophy", Evento: "calendar-event", Proyecto: "kanban", Actividad: "activity", Otro: "three-dots" };
+    const typeIcon = { Extracurricular: "trophy", Evento: "calendar-event", Actividad: "activity", Otro: "three-dots" };
+    const extracurricularEvidence = data.evidences.filter(ev => !/proyecto/i.test(ev.tipo || ""));
     const courseSelect = h("select", { class: "form-select", id: "ev-course", required: true },
       data.courses.map((c, i) => h("option", { value: c.idCurso, selected: i === Student.courseIndex, text: c.label })));
-    const type = h("select", { class: "form-select", id: "ev-type" }, data.evidenceTypes.filter(t => t !== "Proyecto").map(t => h("option", { value: t, text: t })));
+    const type = h("select", { class: "form-select", id: "ev-type" }, data.evidenceTypes.filter(t => !/proyecto/i.test(t)).map(t => h("option", { value: t, text: t })));
     const title = h("input", { class: "form-control", id: "ev-title", required: true, maxlength: "120", placeholder: "Ej. Feria de Matemáticas, torneo, taller…" });
     const desc = h("textarea", { class: "form-control", id: "ev-desc", rows: "2", maxlength: "1000", placeholder: "¿Qué hiciste? (opcional)" });
     const file = h("input", { class: "form-control", type: "file", id: "ev-file", accept: ".pdf,application/pdf", required: true });
@@ -1842,8 +1843,8 @@ const Student = {
       h("div", { class: "card-footer bg-transparent border-0 text-end pt-0 pb-3 px-3" }, submit));
 
     const state = { Pendiente: ["warning", "hourglass-split", "En revisión"], Aplicada: ["success", "check-circle-fill", "Puntos aplicados"], Rechazada: ["danger", "x-circle-fill", "No aplica"] };
-    const list = data.evidences.length
-      ? h("div", { class: "row g-3" }, data.evidences.map(ev => {
+    const list = extracurricularEvidence.length
+      ? h("div", { class: "row g-3" }, extracurricularEvidence.map(ev => {
           const [color, ic, label] = state[ev.estado] || state.Pendiente;
           return h("div", { class: "col-12 col-md-6 col-xl-4" }, h("div", { class: `card card-soft ev-card h-100 border-start border-4 border-${color}` },
             h("div", { class: "card-body" },
@@ -3410,6 +3411,19 @@ const Admin = {
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     });
 
+    const removeEvidence = team.evidence ? h("button", {
+      class: "btn btn-sm btn-outline-danger", type: "button", title: "Eliminar PDF del proyecto",
+      onclick: async () => {
+        if (!(await UI.confirm(`¿Eliminar el PDF del proyecto «${team.nombre}»? El equipo podrá subir otro.`, { okText: "Eliminar", danger: true }))) return;
+        try {
+          const result = await UI.busy(removeEvidence, () => Api.call("deleteEvidence", { id: team.evidence.id }, "admin"));
+          UI.toast("success", result.message);
+          if (onSaved) onSaved();
+          Admin.loadGroup();
+        } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
+      }
+    }, icon("trash", "me-1"), "Eliminar PDF") : null;
+
     return h("div", { class: "card card-soft h-100" }, h("div", { class: "card-body p-3" },
       h("div", { class: "d-flex justify-content-between align-items-start mb-2" },
         h("div", {}, h("div", { class: "fw-semibold", text: order ? `${order}. ${team.nombre}` : team.nombre }),
@@ -3419,7 +3433,8 @@ const Admin = {
         team.evidence
           ? h("div", { class: "d-flex flex-wrap align-items-center gap-2 mb-2" },
               h("span", { class: "badge text-bg-success", text: `${order ? `Entrega ${order} · ` : ""}${Fmt.dateTime(team.evidence.enviado)}` }),
-              h("a", { class: "btn btn-sm btn-outline-primary", href: team.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), team.evidence.archivo || "Abrir evidencia PDF"))
+              h("a", { class: "btn btn-sm btn-outline-primary", href: team.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), team.evidence.archivo || "Abrir evidencia PDF"),
+              removeEvidence)
           : h("span", { class: "badge text-bg-secondary mb-2", text: "Aún no sube proyecto" }),
       h("div", { class: "mb-2" }, project.rubros.map(r => h("div", { class: "rubric-row small" }, h("span", { text: r }),
         Parts.starsInput(stars[r] || 0, n => { stars[r] = n; paintPreview(); }, r)))),
@@ -3926,7 +3941,7 @@ const Admin = {
 
   drawEvidence(content) {
     const { items } = Admin.evidence;
-    if (!items.length) { content.replaceChildren(UI.empty("inbox", "No hay evidencias con ese filtro.")); return; }
+    if (!items.length) { content.replaceChildren(UI.empty("inbox", "No hay actividades extracurriculares con ese filtro.")); return; }
     const badge = { Pendiente: "text-bg-warning", Aplicada: "text-bg-success", Rechazada: "text-bg-danger" };
     const who = ev => h("a", { href: "#", class: "link-body-emphasis", onclick: e => { e.preventDefault(); Admin.openProfile(ev.cuenta); } }, `${ev.cuenta} · ${ev.nombre}`);
     const fileBtn = ev => ev.url ? h("a", { class: "btn btn-sm btn-outline-primary", href: ev.url, target: "_blank", rel: "noopener noreferrer", title: ev.archivo || "Abrir" }, icon("box-arrow-up-right")) : null;
@@ -4251,7 +4266,7 @@ const Admin = {
             h("div", { class: "col-12 col-md-2 text-center" }, add)),
           commentsBox)),
         h("div", { class: "col-12 col-lg-6" },
-          collapsible("Evidencias", "cloud-arrow-up", false, ...evidences),
+          collapsible("Extracurriculares", "trophy", false, ...evidences),
           history))
     ));
   },
