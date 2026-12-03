@@ -2215,7 +2215,7 @@ const Admin = {
     const active = groups.filter(g => g.active);
     const shown = active.length ? active : groups;
     const current = shown.find(g => g.id === saved) || shown[0];
-    $("adm-group").replaceChildren(...shown.map(g => h("option", { value: g.id, text: `${g.label}${g.ciclo ? ` (${g.ciclo})` : ""}` })));
+    $("adm-group").replaceChildren(...shown.map(g => h("option", { value: g.id, text: `${g.label}${g.description ? ` (${g.description})` : ""}` })));
     if (current) $("adm-group").value = current.id;
   },
 
