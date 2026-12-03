@@ -3500,7 +3500,9 @@ const Admin = {
               }
             }, icon("trash")))),
         h("div", { class: "card-body" },
-          h("div", { class: "mb-3" }, p.rubros.map(r => h("span", { class: "chip", text: r }))),
+          h("section", { class: "project-rubric-section mb-3", "aria-label": "Criterios de evaluación" },
+            h("h3", { class: "small fw-semibold text-body-secondary mb-2", text: "Criterios de evaluación" }),
+            h("div", { class: "project-rubrics" }, p.rubros.map(r => h("span", { class: "chip project-rubric", text: r })))),
           p.teams.length
             ? (mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
             : h("p", { class: "text-body-secondary small", text: "Sin equipos registrados." }),
@@ -3604,7 +3606,7 @@ const Admin = {
     });
 
     const removeEvidence = team.evidence ? h("button", {
-      class: "btn btn-sm btn-outline-danger", type: "button", title: "Eliminar PDF del proyecto",
+      class: "btn btn-sm btn-outline-danger", type: "button", title: "Eliminar PDF del proyecto", "aria-label": "Eliminar PDF del proyecto",
       onclick: async () => {
         if (!(await UI.confirm(`¿Eliminar el PDF del proyecto «${team.nombre}»? El equipo podrá subir otro.`, { okText: "Eliminar", danger: true }))) return;
         try {
@@ -3614,7 +3616,7 @@ const Admin = {
           Admin.loadGroup();
         } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
       }
-    }, icon("trash", "me-1"), "Eliminar PDF") : null;
+    }, icon("trash")) : null;
 
     return h("div", { class: "card card-soft h-100" }, h("div", { class: "card-body p-3" },
       h("div", { class: "d-flex justify-content-between align-items-start mb-2" },
