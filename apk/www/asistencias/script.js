@@ -1854,7 +1854,31 @@ const Student = {
           t.stars ? h("div", { class: "border-top pt-2" }, project.rubros.map(r => h("div", { class: "rubric-row small" }, h("span", { text: r }), Parts.starsReadonly(t.stars[r] || 0)))) : null,
           t.evidence
             ? h("div", { class: "border-top pt-2 mt-2" },
-              t.evidence.url
+              t.evidence.previewUrl
+                ? h("button", {
+                    class: "btn btn-sm btn-outline-primary", type: "button",
+                    onclick: () => {
+                      const preview = h("iframe", {
+                        class: "w-100 border rounded",
+                        src: t.evidence.previewUrl,
+                        title: `Vista previa de ${t.evidence.archivo || project.nombre}`,
+                        loading: "eager",
+                        style: { height: "70vh", background: "#f8f9fa" }
+                      });
+                      const openDrive = h("a", {
+                        class: "btn btn-sm btn-outline-secondary mt-2",
+                        href: t.evidence.previewUrl,
+                        target: "_blank",
+                        rel: "noopener noreferrer"
+                      }, icon("box-arrow-up-right", "me-1"), "Abrir vista previa en Google Drive");
+                      UI.modal({
+                        title: [icon("file-earmark-pdf", "me-2"), t.evidence.archivo || project.nombre],
+                        body: h("div", {}, preview, h("div", { class: "text-end" }, openDrive)),
+                        size: "modal-xl"
+                      });
+                    }
+                  }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Ver evidencia PDF")
+                : t.evidence.url
                 ? h("a", { class: "btn btn-sm btn-outline-primary", href: t.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Abrir evidencia PDF")
                 : h("div", { class: "small" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Evidencia PDF recibida"),
               h("div", { class: "small text-body-secondary mt-1", text: `Subida ${Fmt.date(t.evidence.enviado)}` }))
