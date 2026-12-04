@@ -389,6 +389,12 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 .team-grade { min-width: 3.25rem; }
 .modal-dialog.team-eval-modal { max-width: 640px; }
 
+@media (min-width: 768px) {
+  .project-team-table { font-family: Arial, sans-serif; font-size: 12pt; }
+  .project-team-table thead th { font-family: Arial, sans-serif; font-size: 12pt; }
+  .project-team-table .small, .project-team-table small { font-size: 1em; }
+}
+
 @media (max-width: 991.98px) {
   .project-rubrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
