@@ -383,6 +383,11 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
   display: flex; align-items: flex-start; min-width: 0; margin: 0; padding: .45rem .65rem;
   border-radius: 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
 }
+.project-team-table { min-width: 780px; }
+.project-team-table .team-name-link { max-width: 180px; white-space: normal; line-height: 1.3; }
+.project-team-table .team-name-link:hover { text-decoration: underline !important; }
+.team-grade { min-width: 3.25rem; }
+.modal-dialog.team-eval-modal { max-width: 640px; }
 
 @media (max-width: 991.98px) {
   .project-rubrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -541,6 +546,7 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
   #adm-toolbar .btn, #adm-toolbar .form-select { min-height: 2.5rem; }
   .table-wrap { max-width: 100%; }
   .modal-dialog { width: auto; max-width: none; margin: .5rem; }
+  .modal-dialog.team-eval-modal { max-width: calc(100vw - 1rem); }
   .modal-dialog-scrollable .modal-content { max-height: calc(100dvh - 1rem); }
   .modal-dialog-scrollable .modal-body { overflow-y: auto; }
   .modal-dialog-scrollable .modal-body { padding: .85rem; }
