@@ -41,7 +41,8 @@ const Prefs = {
     attView: "all",
     admGroup: "",
     evFilter: "Pendiente",
-    cache: true
+    cache: true,
+    projView: "tabla"
   },
   data: {},
   load() {
@@ -3250,7 +3251,7 @@ const Admin = {
     const g = Admin.group;
     const projectComps = g.components.filter(c => c.tipo === "proyectos");
 
-    const view = Prefs.get("projView") === "tabla" ? "tabla" : "tarjetas";
+    const view = Prefs.get("projView") === "tarjetas" ? "tarjetas" : "tabla";
     const viewBtn = (v, iconName, label) => h("button", {
       class: `btn btn-sm ${view === v ? "btn-dark" : "btn-outline-secondary"}`, type: "button", "aria-pressed": String(view === v),
       onclick: () => { Prefs.set("projView", v); Admin.renderTab(); }
@@ -3258,7 +3259,7 @@ const Admin = {
     const mobile = Mobile.is();
     $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap gap-2" },
       h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Admin.editProject(null) }, icon("plus-lg", "me-1"), "Nuevo proyecto"),
-      mobile ? null : h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"))));
+      h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"))));
 
     if (!g.projects.length) {
       content.replaceChildren(UI.empty("star", "Aún no hay proyectos en este grupo. Crea uno y abre el registro para que los alumnos den de alta su equipo."));
@@ -3290,11 +3291,11 @@ const Admin = {
               }
             }, icon("trash")))),
         h("div", { class: "card-body" },
-          h("section", { class: "project-rubric-section mb-3", "aria-label": "Criterios de evaluación" },
+          view === "tabla" ? null : h("section", { class: "project-rubric-section mb-3", "aria-label": "Criterios de evaluación" },
             h("h3", { class: "small fw-semibold text-body-secondary mb-2", text: "Criterios de evaluación" }),
             h("div", { class: "project-rubrics" }, p.rubros.map(r => h("span", { class: "chip project-rubric", text: r })))),
           p.teams.length
-            ? (mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
+            ? (view === "tabla" ? Admin.teamsTable(p) : mobile ? Admin.teamStepper(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
             : h("p", { class: "text-body-secondary small", text: "Sin equipos registrados." }),
           without.length ? h("details", { class: "mt-3" },
             h("summary", { class: "small text-body-secondary", text: `${without.length} alumno(s) sin equipo` }),
@@ -3306,22 +3307,30 @@ const Admin = {
   /** Vista en tabla: una fila por equipo; «Editar» abre la tarjeta en un modal. */
   teamsTable(project) {
     const max = 5 * project.rubros.length;
-    return h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch mb-0" },
+    const gradeColor = grade => {
+      const progress = Math.min(1, Math.max(0, (grade - 5) / 5));
+      const red = [248, 215, 218], green = [209, 231, 221];
+      return `rgb(${red.map((value, i) => Math.round(value + (green[i] - value) * progress)).join(", ")})`;
+    };
+    return h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch project-team-table mb-0" },
       h("thead", {}, h("tr", {},
         h("th", { text: "#" }), h("th", { class: "text-start", text: "Equipo" }), h("th", { class: "text-start", text: "Integrantes" }),
         h("th", { class: "text-start", text: "Entrega" }),
-        project.rubros.map(r => h("th", { title: r, text: r.length > 14 ? r.slice(0, 13) + "…" : r })),
         h("th", { text: "★" }), h("th", { text: "Calif." }), h("th", { class: "text-start", text: "Observaciones" }), h("th", { text: "" }))),
       h("tbody", {}, project.teams.map((t, i) => {
         const total = project.rubros.reduce((sum, r) => sum + (Number(t.stars[r]) || 0), 0);
         return h("tr", {},
           h("td", { class: "text-body-secondary", text: String(i + 1) }),
-          h("td", { class: "text-start fw-semibold", text: t.nombre }),
+          h("td", { class: "text-start" }, h("button", {
+            class: "btn btn-link p-0 fw-semibold text-start text-decoration-none team-name-link", type: "button",
+            onclick: () => Admin.teamModal(project, t), text: t.nombre
+          })),
           h("td", { class: "text-start small", style: { whiteSpace: "normal", minWidth: "180px", maxWidth: "260px" }, text: t.members.map(m => (m.nombre || m.cuenta).split(" ").slice(0, 2).join(" ")).join(", ") }),
           h("td", { class: "small", text: t.evidence ? Fmt.dateTime(t.evidence.enviado) : "Pendiente" }),
-          project.rubros.map(r => h("td", { text: t.stars[r] ? "★".repeat(t.stars[r]) : "—", class: "stars-text" })),
           h("td", { class: "small text-body-secondary", text: `${total}/${max}` }),
-          h("td", {}, t.calificacion === null ? h("span", { class: "badge text-bg-light border", text: "—" }) : h("span", { class: `badge ${t.calificacion < CONFIG.RISK_THRESHOLD ? "text-bg-danger" : "text-bg-success"}`, text: Fmt.grade(t.calificacion) })),
+          h("td", {}, t.calificacion === null
+            ? h("span", { class: "badge text-bg-light border", text: "—" })
+            : h("span", { class: "badge team-grade", style: { backgroundColor: gradeColor(t.calificacion), color: "#334155" }, text: Fmt.grade(t.calificacion) })),
           h("td", { class: "text-start small text-truncate", style: { maxWidth: "220px" }, title: t.observaciones, text: t.observaciones || "" }),
           h("td", {}, h("button", { class: "btn btn-sm btn-outline-primary", type: "button", title: "Editar", onclick: () => Admin.teamModal(project, t) }, icon("pencil-square"), h("span", { class: "visually-hidden", text: "Editar" }))));
       }))));
@@ -3368,7 +3377,7 @@ const Admin = {
   teamModal(project, team) {
     let modal;
     const card = Admin.teamCard(project, team, () => modal && modal.close());
-    modal = UI.modal({ title: [icon("people", "me-2"), `${team.nombre} · ${project.nombre}`], body: card });
+    modal = UI.modal({ title: [icon("people", "me-2"), `${team.nombre} · ${project.nombre}`], body: card, size: "team-eval-modal" });
   },
 
   /** Tarjeta editable de un equipo. onSaved: se llama tras guardar (p. ej. cerrar el modal). */
