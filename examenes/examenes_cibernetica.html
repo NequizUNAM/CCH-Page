@@ -401,10 +401,11 @@ const EXAM_DATA_READY = fetch('./banco_cibernetica.json')
    ========================================================================== */
 const TOTAL = () => (typeof EXAM !== 'undefined' && EXAM) ? EXAM.filter(q => !q.bonus).length : 0;   // la pregunta bonus no cuenta en el total
 const ENDPOINT_CCH = (() => {
+  const fallback = 'https://script.google.com/macros/s/AKfycbzRIZgmBVjWmPli3DObrzo-JZqyVhP3ePja0aRz_q4gdusi4S37Ad1aT4m4UZ2AsbAx/exec';
   try {
     const url = localStorage.getItem('cch.apiUrl') || '';
-    return /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url) ? url : '';
-  } catch (e) { return ''; }
+    return /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url) ? url : fallback;
+  } catch (e) { return fallback; }
 })();
 const CFG = {
   MATERIA: 'cib',
