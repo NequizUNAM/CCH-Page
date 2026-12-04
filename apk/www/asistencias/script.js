@@ -1910,7 +1910,10 @@ const Student = {
         const t = project.team;
         body = h("div", {},
           h("div", { class: "d-flex justify-content-between align-items-start mb-2" },
-            h("div", {}, h("div", { class: "small text-body-secondary", text: "Tu equipo" }), h("div", { class: "fw-semibold", text: t.nombre })),
+            h("div", {},
+              h("div", { class: "small text-body-secondary", text: "Tu equipo" }),
+              h("div", { class: "fw-semibold", text: t.nombre }),
+              h("div", { class: "small text-body-secondary", text: `Número ${t.numero} · asignado por orden de registro` })),
             t.calificacion !== null
               ? h("span", { class: `badge fs-6 ${t.calificacion < CONFIG.RISK_THRESHOLD ? "text-bg-danger" : "text-bg-success"}`, text: Fmt.grade(t.calificacion) })
               : h("span", { class: "badge text-bg-secondary", text: "Por calificar" })),
@@ -3510,13 +3513,31 @@ const Admin = {
     const apkLayout = document.body.classList.contains("apk-app");
 
     const view = apkLayout ? "tarjetas" : Prefs.get("projView") === "tabla" ? "tabla" : "tarjetas";
+    const gradeFilter = Admin.projectGradeFilter || "todos";
+    const teamCounts = g.projects.reduce((counts, project) => {
+      project.teams.forEach(team => {
+        if (team.calificacion === null) counts.pending++;
+        else counts.graded++;
+      });
+      return counts;
+    }, { pending: 0, graded: 0 });
     const viewBtn = (v, iconName, label) => h("button", {
       class: `btn btn-sm ${view === v ? "btn-dark" : "btn-outline-secondary"}`, type: "button", "aria-pressed": String(view === v),
       onclick: () => { Prefs.set("projView", v); Admin.renderTab(); }
     }, icon(iconName, "me-1"), label);
+    const gradeFilterBtn = (v, label, count) => h("button", {
+      class: `btn btn-sm ${gradeFilter === v ? "btn-dark" : "btn-outline-secondary"}`,
+      type: "button",
+      "aria-pressed": String(gradeFilter === v),
+      onclick: () => { Admin.projectGradeFilter = v; Admin.renderTab(); }
+    }, `${label} (${count})`);
     const mobile = apkLayout || Mobile.is();
-    $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap gap-2" },
+    $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-2 w-100" },
       h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Admin.editProject(null) }, icon("plus-lg", "me-1"), "Nuevo proyecto"),
+      g.projects.length ? h("div", { class: "btn-group", role: "group", "aria-label": "Filtrar equipos por calificación" },
+        gradeFilterBtn("todos", "Todos", teamCounts.pending + teamCounts.graded),
+        gradeFilterBtn("pendientes", "Por calificar", teamCounts.pending),
+        gradeFilterBtn("calificados", "Calificados", teamCounts.graded)) : null,
       mobile ? null : h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"))));
 
     if (!g.projects.length) {
@@ -3524,13 +3545,31 @@ const Admin = {
       return;
     }
 
+    const visibleProjects = g.projects.map(project => {
+      const teams = project.teams
+        .map((team, index) => ({ team, order: index + 1 }))
+        .filter(({ team }) => gradeFilter === "todos"
+          || (gradeFilter === "pendientes" ? team.calificacion === null : team.calificacion !== null));
+      return { project, teams };
+    }).filter(entry => gradeFilter === "todos" || entry.teams.length > 0);
+
+    if (!visibleProjects.length) {
+      const message = gradeFilter === "pendientes"
+        ? "No hay equipos pendientes por calificar."
+        : "Aún no hay equipos calificados.";
+      content.replaceChildren(UI.empty(gradeFilter === "pendientes" ? "check2-circle" : "star", message));
+      return;
+    }
+
     const names = {};
     g.students.forEach(s => { names[s.cuenta] = s.nombre; });
 
-    content.replaceChildren(h("div", { class: "vstack gap-3" }, g.projects.map(p => {
+    content.replaceChildren(h("div", { class: "vstack gap-3" }, visibleProjects.map(({ project: p, teams }) => {
       const comp = projectComps.find(c => c.id === p.componentId);
       const inTeam = new Set(p.teams.flatMap(t => t.members.map(m => m.cuenta)));
       const without = g.students.filter(s => !inTeam.has(s.cuenta));
+      const numberedTeams = teams.map(({ team, order }) => Object.assign({}, team, { projectOrder: order }));
+      const displayedProject = Object.assign({}, p, { teams: numberedTeams });
 
       return h("div", { class: "card card-soft apk-project-card", dataset: { project: p.id } },
         h("div", { class: "card-header d-flex flex-wrap align-items-center gap-2 bg-transparent" },
@@ -3552,10 +3591,10 @@ const Admin = {
           h("section", { class: "project-rubric-section mb-3", "aria-label": "Criterios de evaluación" },
             h("h3", { class: "small fw-semibold text-body-secondary mb-2", text: "Criterios de evaluación" }),
             h("div", { class: "project-rubrics" }, p.rubros.map(r => h("span", { class: "chip project-rubric", text: r })))),
-          p.teams.length
+          teams.length
             ? (apkLayout
-              ? h("div", { class: "apk-project-team-grid" }, p.teams.map((t, i) => h("div", { class: "apk-project-team" }, Admin.teamCard(p, t, null, i + 1))))
-              : mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
+              ? h("div", { class: "apk-project-team-grid" }, teams.map(({ team, order }) => h("div", { class: "apk-project-team" }, Admin.teamCard(p, team, null, order))))
+              : mobile ? Admin.teamStepper(displayedProject) : view === "tabla" ? Admin.teamsTable(displayedProject) : h("div", { class: "row g-3" }, teams.map(({ team, order }) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, team, null, order)))))
             : h("p", { class: "text-body-secondary small", text: "Sin equipos registrados." }),
           without.length ? h("details", { class: "mt-3" },
             h("summary", { class: "small text-body-secondary", text: `${without.length} alumno(s) sin equipo` }),
@@ -3576,7 +3615,7 @@ const Admin = {
       h("tbody", {}, project.teams.map((t, i) => {
         const total = project.rubros.reduce((sum, r) => sum + (Number(t.stars[r]) || 0), 0);
         return h("tr", {},
-          h("td", { class: "text-body-secondary", text: String(i + 1) }),
+          h("td", { class: "text-body-secondary", text: String(t.projectOrder || i + 1) }),
           h("td", { class: "text-start fw-semibold", text: t.nombre }),
           h("td", { class: "text-start small", style: { whiteSpace: "normal", minWidth: "180px", maxWidth: "260px" }, text: t.members.map(m => (m.nombre || m.cuenta).split(" ").slice(0, 2).join(" ")).join(", ") }),
           h("td", { class: "small", text: t.evidence ? Fmt.dateTime(t.evidence.enviado) : "Pendiente" }),
@@ -3599,7 +3638,7 @@ const Admin = {
       Admin.projStep[project.id] = i;
       const team = project.teams[i];
       const graded = project.teams.filter(t => t.calificacion !== null).length;
-      const card = Admin.teamCard(project, team, () => { Admin.projStep[project.id] = Math.min(i + 1, n - 1); }, i + 1);
+      const card = Admin.teamCard(project, team, () => { Admin.projStep[project.id] = Math.min(i + 1, n - 1); }, team.projectOrder || i + 1);
       holder.replaceChildren(
         h("div", { class: "d-flex align-items-center justify-content-between gap-2 mb-2" },
           h("button", { class: "btn btn-outline-secondary step-nav", type: "button", disabled: i === 0, "aria-label": "Equipo anterior", onclick: () => go(i - 1) }, icon("chevron-left")),
@@ -3609,7 +3648,7 @@ const Admin = {
           h("button", { class: "btn btn-outline-secondary step-nav", type: "button", disabled: i === n - 1, "aria-label": "Equipo siguiente", onclick: () => go(i + 1) }, icon("chevron-right"))),
         h("div", { class: "step-dots mb-2" }, project.teams.map((t, k) => h("button", {
           type: "button", class: `step-dot ${k === i ? "active" : ""} ${t.calificacion !== null ? "done" : ""}`,
-          "aria-label": `Equipo ${k + 1}: ${t.nombre}${t.calificacion !== null ? " (calificado)" : ""}`, onclick: () => go(k)
+          "aria-label": `Equipo ${t.projectOrder || k + 1}: ${t.nombre}${t.calificacion !== null ? " (calificado)" : ""}`, onclick: () => go(k)
         }))),
         h("div", { class: "step-card" }, card));
     };

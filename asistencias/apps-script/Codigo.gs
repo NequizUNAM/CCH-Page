@@ -3607,7 +3607,15 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
   const others = att ? att.others.map((o, i) => ({ o, i })).filter(x => admin || x.o.visible) : [];
 
   const projects = result.projects.list.map(p => {
-    const team = result.projects.teams.find(t => t.projectId === p.id && t.members.includes(cuenta));
+    const orderedTeams = result.projects.teams
+      .filter(t => t.projectId === p.id)
+      .map((team, index) => ({ team, index }))
+      .sort((a, b) => {
+        const byRegistration = (a.team.registrado || "").localeCompare(b.team.registrado || "");
+        return byRegistration || a.index - b.index;
+      });
+    const teamIndex = orderedTeams.findIndex(item => item.team.members.includes(cuenta));
+    const team = teamIndex >= 0 ? orderedTeams[teamIndex].team : null;
     return {
       id: p.id,
       nombre: p.nombre,
@@ -3616,6 +3624,7 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
       team: team ? {
         id: team.id,
         nombre: team.nombre,
+        numero: teamIndex + 1,
         members: team.members.map(c => ({ cuenta: c, nombre: names[c] || "" })),
         stars: team.eval ? team.eval.stars : null,
         observaciones: team.eval ? team.eval.observaciones : "",
