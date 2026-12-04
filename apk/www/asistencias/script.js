@@ -10,7 +10,7 @@
    ============================================================ */
 
 const CONFIG = {
-  // URL del Web App para la página web. En el APK se solicita al iniciar.
+  // URL del Web App para la página web. En el APK se solicita si no hay una URL válida guardada.
   API_URL: "",
   VERSION: "7.4",
   REQUEST_TIMEOUT_MS: 45000,
@@ -23,7 +23,6 @@ const CONFIG = {
   SESSION_KEY: "cch.session"
 };
 const ES_APK = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
-let API_URL_CONFIRMADA_EN_ESTA_SESION = false;
 
 /* ============================================================
    ALMACENAMIENTO (siempre con try/catch: la página funciona sin él)
@@ -107,8 +106,20 @@ const ApiUrl = {
     try { return localStorage.getItem(this.KEY) || ""; } catch (e) { return this.memory || ""; }
   },
   set(url) {
-    this.memory = url.trim();
-    try { localStorage.setItem(this.KEY, this.memory); } catch (e) { /* solo en memoria */ }
+    const value = String(url || "").trim();
+    try {
+      if (value) localStorage.setItem(this.KEY, value);
+      else localStorage.removeItem(this.KEY);
+      if ((localStorage.getItem(this.KEY) || "") !== value) {
+        this.memory = "";
+        return false;
+      }
+      this.memory = value;
+      return true;
+    } catch (e) {
+      this.memory = "";
+      return false;
+    }
   },
   /** ?api=… en la dirección (lo trae el QR) → se guarda y se limpia de la barra. */
   fromQuery() {
@@ -207,6 +218,57 @@ function debounce(fn, wait) {
   let timer;
   return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), wait); };
 }
+
+const ResponsiveTables = {
+  scheduled: false,
+  schedule() {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    window.requestAnimationFrame(() => {
+      this.scheduled = false;
+      this.refresh();
+    });
+  },
+  refresh() {
+    document.querySelectorAll(".table-wrap").forEach(wrap => {
+      const table = wrap.querySelector("table");
+      if (!table || !wrap.clientWidth) return;
+      const tableWidth = Math.max(table.scrollWidth, table.getBoundingClientRect().width);
+      const overflowing = tableWidth > wrap.clientWidth + 1;
+      let hint = wrap.querySelector(".table-scroll-hint");
+      if (overflowing) {
+        wrap.setAttribute("role", "region");
+        wrap.setAttribute("tabindex", "0");
+        wrap.setAttribute("aria-label", "Tabla con desplazamiento horizontal. Desliza para consultar las columnas restantes.");
+        if (!hint) {
+          hint = h("div", {
+            class: "table-scroll-hint",
+            role: "note",
+            text: "Desliza horizontalmente para ver más columnas"
+          });
+          wrap.insertBefore(hint, table);
+        }
+      } else {
+        if (hint) hint.remove();
+        if (wrap.dataset.responsiveTable === "true") {
+          wrap.removeAttribute("role");
+          wrap.removeAttribute("tabindex");
+          wrap.removeAttribute("aria-label");
+        }
+      }
+      wrap.dataset.responsiveTable = "true";
+    });
+  },
+  init() {
+    this.refresh();
+    if (typeof MutationObserver === "function") {
+      const observer = new MutationObserver(() => this.schedule());
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+    window.addEventListener("resize", debounce(() => this.refresh(), 100), { passive: true });
+    document.addEventListener("shown.bs.modal", () => this.schedule());
+  }
+};
 
 /* ============================================================
    API
@@ -1309,6 +1371,7 @@ const App = {
     Session.load();
     App.applyTheme();
     App.applyRows();
+    ResponsiveTables.init();
 
     $("home-link").addEventListener("click", e => { e.preventDefault(); App.route(); });
     $("btn-admin").addEventListener("click", App.openAdmin);
@@ -1326,7 +1389,6 @@ const App = {
     }
 
     ApiUrl.fromQuery();
-    if (ApiUrl.get()) ApiUrl.set(ApiUrl.get());
     // El panel del examen (en el marco) avisa si la sesión venció
     window.addEventListener("message", e => {
       if (e.origin !== location.origin || !e.data || e.data.cchExam !== "logout") return;
@@ -1423,8 +1485,7 @@ const App = {
   },
 
   route() {
-    if (ES_APK && !API_URL_CONFIRMADA_EN_ESTA_SESION) return App.showSetup();
-    if (!ApiUrl.get()) return App.showSetup();
+    if (!ApiUrl.valid(ApiUrl.get())) return App.showSetup();
     if (PaseLista.isRoute()) {
       if (Session.get("admin")) return PaseLista.open();
       document.body.classList.remove("rollcall-only");
@@ -1513,17 +1574,20 @@ const App = {
         const url = input.value.trim();
         if (!ApiUrl.valid(url)) { out.replaceChildren(h("span", { class: "text-danger", text: "La dirección debe ser la del Web App: https://script.google.com/macros/s/…/exec" })); return; }
         const previous = ApiUrl.get();
-        ApiUrl.set(url);
+        if (!ApiUrl.set(url)) {
+          out.replaceChildren(h("span", { class: "text-danger", text: "No se pudo guardar la dirección en este dispositivo. Revisa el almacenamiento disponible e inténtalo de nuevo." }));
+          return;
+        }
         try {
           const r = await UI.busy(btn, () => Api.call("ping"));
-          API_URL_CONFIRMADA_EN_ESTA_SESION = true;
           UI.toast("success", `Conectado: ${r.message} (v${r.version})`);
           bootstrap.Modal.getOrCreateInstance($("modal-generic")).hide();
           App.renderQr();
           if (onDone) onDone(); else App.route();
         } catch (error) {
-          if (previous) ApiUrl.set(previous); else ApiUrl.set("");
-          out.replaceChildren(h("span", { class: "text-danger", text: `No respondió: ${error.message}. Revisa que la implementación sea «Cualquier usuario».` }));
+          const restored = previous ? ApiUrl.set(previous) : ApiUrl.set("");
+          const restoreWarning = restored ? "" : " No se pudo restaurar la configuración anterior; vuelve a guardar la dirección.";
+          out.replaceChildren(h("span", { class: "text-danger", text: `No respondió: ${error.message}. Revisa que la implementación sea «Cualquier usuario».${restoreWarning}` }));
         }
       }
     },
@@ -1532,7 +1596,7 @@ const App = {
       h("div", { class: "d-flex justify-content-end mt-3" }, btn),
       h("p", { class: "small text-body-secondary mt-3 mb-0" },
         ES_APK
-          ? "Se guarda en este dispositivo como sugerencia y se volverá a pedir al abrir el módulo."
+          ? "Se guarda en este teléfono y no se volverá a pedir al reabrir el APK. Si cambia, puedes corregirla en Admin → Mantenimiento."
           : "Configura la URL permanente en ", h("code", { text: "API_URL" }), " al inicio de script.js."));
     App.show("view-login");
     UI.modal({ title: [icon("plug", "me-2"), "Conectar con el servidor"], body: form });
@@ -2633,9 +2697,11 @@ const Admin = {
     }, icon("box-arrow-up", "me-1"), "Exportar");
     refreshCapture();
 
-    const viewButtons = h("div", { class: "btn-group apk-view-buttons", role: "group", "aria-label": "Vista de la tabla" },
-      viewButton("all", "1-circle", "Todo", "Mostrar asistencia y calificaciones"),
-      viewButton("grades", "2-circle", "Ponderaciones", "Mostrar solo los campos de calificación"));
+    const viewButtons = h("div", { class: "apk-att-view-control" },
+      h("span", { class: "small fw-semibold text-body-secondary", text: "Vista del reporte" }),
+      h("div", { class: "btn-group apk-view-buttons", role: "group", "aria-label": "Vista de asistencia y calificaciones" },
+        viewButton("all", "1-circle", "Todo", "Mostrar asistencia y calificaciones"),
+        viewButton("grades", "2-circle", "Ponderaciones", "Mostrar solo los campos de calificación")));
     const addStudentButton = h("button", {
       class: "btn btn-sm btn-outline-primary", type: "button", title: "Agregar un alumno al grupo",
       onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.addStudentModal(); } }
@@ -2666,7 +2732,7 @@ const Admin = {
         otherCols.map(x => linkTh(x.o.label, x.o.visible)),
         standaloneComponents.map(componentTh)));
     draw();
-    content.replaceChildren(h("div", { class: "table-wrap" }, table));
+    content.replaceChildren(h("div", { class: "table-wrap apk-att-table-wrap" }, table));
   },
 
   exportModal() {
@@ -3441,13 +3507,14 @@ const Admin = {
   tabProjects(content) {
     const g = Admin.group;
     const projectComps = g.components.filter(c => c.tipo === "proyectos");
+    const apkLayout = document.body.classList.contains("apk-app");
 
-    const view = ES_APK ? "tarjetas" : Prefs.get("projView") === "tabla" ? "tabla" : "tarjetas";
+    const view = apkLayout ? "tarjetas" : Prefs.get("projView") === "tabla" ? "tabla" : "tarjetas";
     const viewBtn = (v, iconName, label) => h("button", {
       class: `btn btn-sm ${view === v ? "btn-dark" : "btn-outline-secondary"}`, type: "button", "aria-pressed": String(view === v),
       onclick: () => { Prefs.set("projView", v); Admin.renderTab(); }
     }, icon(iconName, "me-1"), label);
-    const mobile = ES_APK || Mobile.is();
+    const mobile = apkLayout || Mobile.is();
     $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap gap-2" },
       h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Admin.editProject(null) }, icon("plus-lg", "me-1"), "Nuevo proyecto"),
       mobile ? null : h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"))));
@@ -3465,12 +3532,12 @@ const Admin = {
       const inTeam = new Set(p.teams.flatMap(t => t.members.map(m => m.cuenta)));
       const without = g.students.filter(s => !inTeam.has(s.cuenta));
 
-      return h("div", { class: "card card-soft", dataset: { project: p.id } },
+      return h("div", { class: "card card-soft apk-project-card", dataset: { project: p.id } },
         h("div", { class: "card-header d-flex flex-wrap align-items-center gap-2 bg-transparent" },
-          h("h2", { class: "h6 mb-0 me-2", text: p.nombre }),
+          h("h2", { class: "h6 mb-0 me-2 apk-project-title", text: p.nombre }),
           h("span", { class: `badge ${p.abierto ? "text-bg-success" : "text-bg-secondary"}` }, icon(p.abierto ? "unlock" : "lock"), p.abierto ? " Registro abierto" : " Registro cerrado"),
-          comp ? h("span", { class: "badge text-bg-light border", text: `→ ${comp.nombre}` }) : h("span", { class: "badge text-bg-warning", text: "Sin componente ligado" }),
-          h("div", { class: "ms-auto d-flex gap-1" },
+          comp ? h("span", { class: "badge text-bg-light border apk-project-component", text: `→ ${comp.nombre}` }) : h("span", { class: "badge text-bg-warning apk-project-component", text: "Sin componente ligado" }),
+          h("div", { class: "ms-auto d-flex gap-1 apk-project-actions" },
             h("button", { class: "btn btn-sm btn-outline-primary", type: "button", onclick: () => Admin.editTeam(p, null) }, icon("person-plus"), h("span", { class: "d-none d-md-inline ms-1", text: "Equipo" })),
             h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", title: "Editar proyecto", onclick: () => Admin.editProject(p) }, icon("pencil")),
             h("button", {
@@ -3486,7 +3553,9 @@ const Admin = {
             h("h3", { class: "small fw-semibold text-body-secondary mb-2", text: "Criterios de evaluación" }),
             h("div", { class: "project-rubrics" }, p.rubros.map(r => h("span", { class: "chip project-rubric", text: r })))),
           p.teams.length
-            ? (mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
+            ? (apkLayout
+              ? h("div", { class: "apk-project-team-grid" }, p.teams.map((t, i) => h("div", { class: "apk-project-team" }, Admin.teamCard(p, t, null, i + 1))))
+              : mobile ? Admin.teamStepper(p) : view === "tabla" ? Admin.teamsTable(p) : h("div", { class: "row g-3" }, p.teams.map((t, i) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, t, null, i + 1)))))
             : h("p", { class: "text-body-secondary small", text: "Sin equipos registrados." }),
           without.length ? h("details", { class: "mt-3" },
             h("summary", { class: "small text-body-secondary", text: `${without.length} alumno(s) sin equipo` }),
@@ -3600,19 +3669,19 @@ const Admin = {
       }
     }, icon("trash")) : null;
 
-    return h("div", { class: "card card-soft h-100" }, h("div", { class: "card-body p-3" },
+    return h("div", { class: "card card-soft h-100 apk-team-card" }, h("div", { class: "card-body p-3" },
       h("div", { class: "d-flex justify-content-between align-items-start mb-2" },
-        h("div", {}, h("div", { class: "fw-semibold", text: order ? `${order}. ${team.nombre}` : team.nombre }),
+        h("div", { class: "apk-team-heading" }, h("div", { class: "fw-semibold apk-team-name", text: order ? `${order}. ${team.nombre}` : team.nombre }),
           h("div", { class: "small text-body-secondary", text: team.calificacion === null ? "Sin calificar" : `Guardada: ${Fmt.grade(team.calificacion)}` })),
         preview),
-      h("ul", { class: "list-unstyled small mb-2" }, team.members.map(m => h("li", { class: "text-truncate" }, h("span", { class: "mono me-1", text: m.cuenta }), m.nombre))),
+      h("ul", { class: "list-unstyled small mb-2" }, team.members.map(m => h("li", { class: "apk-team-member" }, h("span", { class: "mono me-1", text: m.cuenta }), m.nombre))),
         team.evidence
           ? h("div", { class: "d-flex flex-wrap align-items-center gap-2 mb-2" },
               h("span", { class: "badge text-bg-success", text: `${order ? `Entrega ${order} · ` : ""}${Fmt.dateTime(team.evidence.enviado)}` }),
-              h("a", { class: "btn btn-sm btn-outline-primary", href: team.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), team.evidence.archivo || "Abrir evidencia PDF"),
+              h("a", { class: "btn btn-sm btn-outline-primary apk-team-evidence-link", href: team.evidence.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), team.evidence.archivo || "Abrir evidencia PDF"),
               removeEvidence)
           : h("span", { class: "badge text-bg-secondary mb-2", text: "Aún no sube proyecto" }),
-      h("div", { class: "mb-2" }, project.rubros.map(r => h("div", { class: "rubric-row small" }, h("span", { text: r }),
+      h("div", { class: "mb-2 apk-team-rubrics" }, project.rubros.map(r => h("div", { class: "rubric-row small apk-team-rubric" }, h("span", { class: "apk-team-rubric-label", text: r }),
         Parts.starsInput(stars[r] || 0, n => { stars[r] = n; paintPreview(); }, r)))),
       obs,
       h("div", { class: "d-flex justify-content-between mt-2" },
@@ -4834,7 +4903,9 @@ const Admin = {
       h("div", { class: "small mono text-break mb-2", text: ApiUrl.get() }),
       h("p", { class: "small text-body-secondary" }, CONFIG.API_URL
         ? "Fija en script.js (API_URL)."
-        : "Guardada en este navegador. El QR de la página de inicio la comparte con los alumnos."),
+        : ES_APK
+          ? "Guardada en este teléfono. Se conserva al cerrar y reabrir el APK."
+          : "Guardada en este navegador. El QR de la página de inicio la comparte con los alumnos."),
       CONFIG.API_URL ? null : h("button", { class: "btn btn-sm btn-outline-primary", type: "button", onclick: () => App.showSetup(() => Admin.open()) }, icon("pencil", "me-1"), "Cambiar")));
 
     // ---- Restaurar a fábrica (DEMO) ----

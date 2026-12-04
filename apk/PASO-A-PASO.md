@@ -8,7 +8,7 @@
 - [ ] Instala Android SDK y Build-Tools.
 - [ ] Instala Java desde Android Studio si aparece el aviso.
 - [ ] Publica el Apps Script de Asistencias.
-- [ ] Publica el Apps Script de Bitácoras.
+- [ ] Publica el Apps Script de Minutas.
 
 ## Paso 1 — Abrir la carpeta
 
@@ -60,8 +60,8 @@ Cuando termine el Gradle Sync:
 
 ## Paso 7 — Probar Asistencias
 
-- [ ] Al abrir Asistencias en el APK, pega y prueba la URL `/exec`; vuelve a solicitarla cada vez que abras el módulo.
-- [ ] Comprueba que la última URL aparece como sugerencia en el siguiente inicio.
+- [ ] Configura la URL `/exec` de Asistencias la primera vez.
+- [ ] Cierra y vuelve a abrir Asistencias; comprueba que la URL quedó guardada.
 - [ ] Abre el módulo.
 - [ ] Consulta con número de cuenta.
 - [ ] Inicia el panel Admin.
@@ -70,20 +70,15 @@ Cuando termine el Gradle Sync:
 - [ ] Abre Cibernética y Estadística.
 - [ ] Confirma que el Sync funciona.
 
-## Paso 8 — Probar Bitácoras
+## Paso 8 — Probar Minutas
 
-- [ ] Al abrir Bitácoras en el APK, pega y prueba su URL `/exec`; vuelve a solicitarla cada vez que abras el módulo.
-- [ ] Comprueba que la última URL aparece como sugerencia en el siguiente inicio.
+- [ ] Comprueba que Minutas abre desde el lanzador y que «Menú» regresa al inicio.
 - [ ] Inicia sesión.
-- [ ] Selecciona o crea un proyecto.
-- [ ] Crea una sesión.
-- [ ] Agrega pendientes e hitos.
-- [ ] Sube una imagen.
-- [ ] Sube un documento.
-- [ ] Registra puntaje.
-- [ ] Prueba recarga por proyecto.
-- [ ] Prueba edición masiva.
-- [ ] Confirma que los datos aparecen en Drive.
+- [ ] Cierra y vuelve a abrir Minutas; comprueba que conserva el token temporal, no la contraseña.
+- [ ] Revisa proyectos y minutas en celular y tablet; confirma tarjetas en pantallas estrechas.
+- [ ] Comprueba que la tabla y el selector de vista funcionan en pantallas amplias.
+- [ ] Consulta sesiones, pendientes, hitos y evidencias.
+- [ ] Si tienes rol editor, guarda un cambio en línea y otro sin conexión; comprueba su sincronización posterior.
 
 ## Paso 9 — Crear APK debug
 

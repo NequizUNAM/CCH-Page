@@ -2,10 +2,10 @@
 
 ## Objetivo
 
-Convertir los dos proyectos web existentes en una sola aplicación Android:
+Integrar los dos módulos web en una sola aplicación Android:
 
 1. **Asistencias CCH**: dashboard, grupos, asistencia, calificaciones, equipos, CRUD administrativo y exámenes.
-2. **Bitácoras CCH**: proyectos, sesiones, pendientes, hitos, evidencias, puntaje CCH y edición masiva.
+2. **Minutas CCH**: proyectos, minutas, pendientes, hitos, evidencias y edición.
 
 La aplicación conserva los proyectos como páginas web integradas en un WebView; no copia ni reescribe sus funcionalidades.
 
@@ -14,7 +14,7 @@ La aplicación conserva los proyectos como páginas web integradas en un WebView
 - [x] Carpeta `apk/` creada.
 - [ ] Ionic/Capacitor inicializado.
 - [x] Archivos web del proyecto Asistencias copiados a `apk/www/asistencias/`.
-- [x] Archivos web del proyecto Bitácoras copiados a `apk/www/bitacoras/`.
+- [x] Módulo Minutas enlazado desde el lanzador y empaquetado desde `../minutas/` a `dist/minutas/` por Vite.
 - [x] Pantalla inicial creada en `apk/www/index.html`.
 - [x] Configuración de Capacitor creada.
 - [ ] Permisos Android mínimos configurados.
@@ -31,10 +31,10 @@ La aplicación conserva los proyectos como páginas web integradas en un WebView
 | `package.json` | Dependencias, scripts de build y Capacitor. |
 | `ionic.config.json` | Identificación de la app Ionic. |
 | `capacitor.config.ts` | Nombre, identificador Android y configuración WebView. |
-| `www/index.html` | Selector principal con Accesos a Asistencias y Bitácoras. |
+| `www/index.html` | Selector principal con accesos a Asistencias y Minutas. |
 | `www/manifest.webmanifest` | Nombre, colores e iconos PWA. |
 | `www/asistencias/` | Copia funcional del proyecto raíz. |
-| `www/bitacoras/` | Copia funcional del proyecto `bitacoras/`. |
+| `dist/minutas/` | Salida generada del módulo fuente `../minutas/`. |
 | `README.md` | Instalación, configuración y compilación paso a paso. |
 | `PASO-A-PASO.md` | Checklist operativo para Nequiz. |
 | `android/` | Proyecto Android generado por Capacitor. |
@@ -53,25 +53,20 @@ La aplicación conserva los proyectos como páginas web integradas en un WebView
 - [ ] Preferencias del dispositivo.
 - [ ] Indicador de sincronización.
 
-## Funcionalidades de Bitácoras
+## Funcionalidades de Minutas
 
-- [ ] Login web y mantenimiento.
+- [ ] Inicio de sesión con token temporal recordado hasta seis horas.
 - [ ] Múltiples proyectos.
-- [ ] Proyectos nuevos con carpetas `CICLO-NN-NombreHashtag`.
-- [ ] Colores distintos por proyecto.
-- [ ] Sesiones, asistentes, acuerdos y evidencias.
+- [ ] Minutas, asistentes, acuerdos y evidencias.
 - [ ] Pendientes por responsable y fecha.
-- [ ] Hitos y calendario.
-- [ ] Puntaje CCH por rubro y actividad.
-- [ ] Recarga por proyecto con bloqueo de 60 segundos.
-- [ ] Edición masiva de sesiones.
-- [ ] Exportaciones disponibles en la página web.
-- [ ] Cola local de sincronización y datos `sin_sync`.
+- [ ] Hitos y evidencias de proyectos.
+- [ ] Exportación de minutas.
+- [ ] Cola local de cambios que reintenta al recuperar la conexión.
 
 ## Verificaciones antes de compilar
 
 - [ ] Actualizar el despliegue Apps Script de Asistencias.
-- [ ] Publicar una nueva versión Apps Script de Bitácoras.
+- [ ] Publicar una nueva versión Apps Script de Minutas.
 - [ ] Confirmar las URLs `/exec` dentro de ambos proyectos.
 - [ ] Confirmar que las conexiones HTTPS funcionan desde Android.
 - [ ] Confirmar permisos de cámara, fotografías y archivos.

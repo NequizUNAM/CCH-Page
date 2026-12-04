@@ -94,6 +94,12 @@ requiere el ámbito `userinfo.email`.
 6. Publica una **Nueva versión** y conserva la URL `/exec` o actualiza
    `API_URL` en `env.js` si la URL cambió.
 
+La versión actual de `Code.gs` incluye la acción autenticada `miniatura`.
+Comprueba que el archivo corresponda a una evidencia o anexo del proyecto
+antes de devolver una vista previa rasterizada y limitada de Drive. Debes
+publicar esta versión para que la APK pueda mostrar miniaturas privadas; no
+hace falta habilitar acceso público a los archivos de imagen.
+
 **Importante sobre privacidad:** al ejecutar como propietario, todas las
 lecturas y escrituras de Drive se realizan con los permisos del
 propietario. La URL del Web App será accesible públicamente, pero el
@@ -129,16 +135,29 @@ puede quitar el 401 ni añadir cabeceras CORS a la respuesta de Google.
 
 La configuración de la URL y los archivos del visor se toman de esta
 misma carpeta al ejecutar `npm run build` desde `apk/`. El proceso
-genera `dist/bitacoras/`, por lo que web y Android usan el mismo
+genera `dist/minutas/`, por lo que web y Android usan el mismo
 frontend y endpoint. Después, sincroniza y compila Android con
 `npm run android:sync` o `npm run android:apk`.
 
 El login propio evita depender de una sesión Google embebida en la APK.
-Por defecto, la sesión se conserva en `sessionStorage`. Si se marca
-“Recordar mi sesión”, el navegador guarda el usuario y el token de sesión
-en `localStorage` por hasta 6 horas; nunca guarda la contraseña. El token
-es una credencial temporal, así que no marques la opción en dispositivos
-compartidos. Cerrar sesión elimina la sesión guardada.
+“Recordar mi sesión” viene activado: el navegador conserva el usuario y el
+token temporal en `localStorage` por hasta 6 horas; nunca guarda la
+contraseña. Al vencer el token se solicita iniciar sesión otra vez. No uses
+esta opción en dispositivos compartidos. Cerrar sesión elimina la sesión.
+
+Las ediciones se guardan primero en una cola local de IndexedDB antes de
+enviarse. Si no hay conexión, quedan pendientes y se reintentan al recuperar
+la red o al volver a abrir Minutas. El indicador permite consultar, reintentar
+errores o descartar cambios explícitamente. Si la bitácora cambió mientras
+estabas desconectado, la cola se pausa: revisa la versión actual antes de
+reaplicar los campos pendientes. Los cambios requieren conexión para llegar a
+Google Drive; la cola solo conserva operaciones de edición, no una copia
+offline de los datos remotos.
+
+Al actualizar el frontend en el APK, ejecuta `npm run android:sync` desde
+`apk/`. El cambio de detección de conflictos también requiere publicar una
+nueva versión de `Code.gs` en Apps Script; hasta hacerlo, los cambios obsoletos
+se conservarán como errores para revisión y no se descartarán automáticamente.
 
 ## Funcionalidad
 
@@ -146,8 +165,10 @@ compartidos. Cerrar sesión elimina la sesión guardada.
   nuevas y las contraseñas restablecidas requieren mínimo 9 caracteres.
   La opción de recordar conserva la sesión temporal y el usuario, nunca
   la contraseña.
-- **Minutas:** vista inicial en tabla, alternable a tarjetas; filtros,
-  búsqueda y orden cronológico funcionan en ambas vistas. Al abrir un
+- **Minutas:** en escritorio inicia en tabla; en celular y tablet usa
+  tarjetas Bootstrap para mostrar todos los datos sin desplazamiento
+  horizontal. El selector permite elegir cualquiera de las vistas.
+  Filtros, búsqueda y orden cronológico funcionan en ambas. Al abrir un
   registro se muestra un modal. Los editores autorizados pueden cambiar
   título, fecha, tipo y texto.
 - **Pendientes:** editores autorizados pueden cambiar texto,
@@ -174,7 +195,10 @@ compartidos. Cerrar sesión elimina la sesión guardada.
 - **Hitos:** tarjetas con título, fecha objetivo, estado y fecha
   de cierre.
 - **Evidencias y Anexos:** dos bloques separados; evidencias
-  agrupadas por sesión y anexos generales del proyecto.
+  agrupadas por sesión y anexos generales del proyecto. Las miniaturas
+  intentan primero cargar el enlace de Drive y, si el WebView no tiene
+  acceso, solicitan una copia temporal autenticada al Web App. Si ambas
+  opciones fallan, se muestra un marcador visual en lugar de una imagen rota.
 - **Ficha:** la `ficha.md` del proyecto se muestra colapsable y se
   renderiza con el mismo renderizador.
 

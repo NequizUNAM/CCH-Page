@@ -8,7 +8,7 @@
 Este proyecto convierte en una aplicación Android las dos páginas existentes:
 
 - `www/asistencias/`: Dashboard CCH, asistencia, calificaciones, equipos y exámenes.
-- `www/bitacoras/`: Bitácoras, proyectos, pendientes, hitos, evidencias y puntaje CCH.
+- `dist/minutas/`: Minutas, proyectos, pendientes, hitos y evidencias CCH; se genera desde `..\minutas\` al compilar.
 
 No reemplaza la interfaz web ni reescribe sus programas. Capacitor carga ambos proyectos dentro de Android; sus scripts, hojas y Apps Script siguen funcionando mediante HTTPS.
 
@@ -25,14 +25,15 @@ apk/
 ├── ionic.config.json
 ├── capacitor.config.json
 ├── vite.config.ts
-└── www/
-    ├── index.html
-    ├── manifest.webmanifest
-    ├── icon-512.png
-    ├── icon-192.png
-    ├── favicon.png
-    ├── asistencias/
-    └── bitacoras/
+├── www/
+│   ├── index.html
+│   ├── manifest.webmanifest
+│   ├── icon-512.png
+│   ├── icon-192.png
+│   ├── favicon.png
+│   └── asistencias/
+└── dist/ (salida generada durante el build)
+    └── minutas/ (copiada desde ../minutas/)
 ```
 
 ## Requisitos en Windows
@@ -67,7 +68,7 @@ npm install
 Antes de compilar:
 
 - Verifica la URL `/exec` de Apps Script del proyecto de Asistencias.
-- Verifica la URL `/exec` de Apps Script de Bitácoras.
+- Verifica la URL `/exec` de Apps Script de Minutas.
 - Publica una nueva versión de Apps Script si cambiaron sus archivos.
 - Usa siempre URLs `https://`; no uses `http://` para la aplicación.
 
@@ -112,7 +113,7 @@ Prueba:
 
 - Pantalla inicial.
 - Entrada a Asistencias.
-- Entrada a Bitácoras.
+- Entrada a Minutas.
 - Inicio de sesión.
 - Lectura y guardado.
 - Exámenes.
@@ -180,7 +181,7 @@ En este conjunto, el banco de preguntas y el panel son la fuente compartida: si 
 
 No copies encima las páginas `examenes_*.html` completas. Sus copias APK incorporan cambios necesarios para Android: `viewport-fit`/Safe Area, URL de Apps Script desde el Dashboard, navegación de regreso y carga de `estadistica.json` o `cibernetica.json`. Conserva esas adaptaciones y porta selectivamente cualquier cambio funcional del HTML web. Los archivos `www/asistencias/examenes/estadistica.json` y `cibernetica.json` no tienen una copia directa en la raíz; son configuración local del APK.
 
-El Dashboard de `www/asistencias/` y sus scripts también tienen integración móvil propia. No reemplaces `www/asistencias/` por la carpeta web raíz. Para Bitácoras, copia selectivamente los archivos modificados desde `..\bitacoras\` a `www\bitacoras\` y conserva las adaptaciones Android de esa carpeta.
+El Dashboard de `www/asistencias/` y sus scripts también tienen integración móvil propia. No reemplaces `www/asistencias/` por la carpeta web raíz. El módulo Minutas se copia desde `..\minutas\` a `dist\minutas\` durante el build; no edites `dist/` ni copies archivos manualmente. Ejecuta `npm run android:sync` para incluir los cambios en Android.
 
 ### Verificar la paridad de archivos compartidos
 
@@ -239,11 +240,24 @@ Para compartir fotos o documentos:
 
 - El lanzador y los archivos propios incluidos en `www/` se cargan desde el APK. Las hojas/iconos de Bootstrap servidos por CDN y las APIs de Apps Script necesitan conexión.
 - Asistencias conserva copias previas de datos y su cola de escrituras en IndexedDB; al reconectar reintenta las solicitudes. No todas las acciones se reflejan optimistamente en pantalla mientras están offline.
-- Bitácoras lee el estado local, proyecta los cambios de su outbox IndexedDB y los sincroniza al volver la conexión.
+- La URL `/exec` de Apps Script se guarda en el almacenamiento local del WebView del teléfono y solo se solicita si falta o no tiene un formato válido; puede cambiarse desde Admin → Mantenimiento.
+- Minutas (empaquetado en `dist/minutas/`) recuerda el token temporal en este dispositivo por hasta seis horas, nunca la contraseña. Conserva ediciones en una outbox IndexedDB y las reintenta al recuperar la conexión; los conflictos de revisión requieren verificación explícita antes de reintentar.
 - Los exámenes guardan respuestas locales y encolan resultados, pero iniciar sesión y cargar un examen nuevo requiere internet.
-- El backend de Bitácoras valida una revisión por documento `bitacora.json` bajo `LockService`. Los conflictos quedan en la cola y pueden inspeccionarse; el usuario puede rebasar manualmente operaciones por registro tras revisar la versión remota. Las escrituras completas requieren reconciliación y no se reintentan ciegamente.
+- El backend de Minutas valida una revisión por documento `bitacora.json` bajo `LockService`. Los conflictos quedan en la cola y pueden inspeccionarse; el usuario puede rebasar manualmente operaciones por registro tras revisar la versión remota. Las escrituras completas requieren reconciliación y no se reintentan ciegamente.
 
-La versión actualizada de `bitacoras/Codigo.gs` debe copiarse y desplegarse como una nueva versión de Apps Script para habilitar este control en producción. La revisión de Bitácoras no se aplica al servicio independiente de Asistencias. Las páginas de la raíz y las copias de `apk/www/` son fuentes separadas; los cambios en una no se copian automáticamente a la otra.
+La versión actualizada de `minutas/Code.gs` debe desplegarse como una nueva versión de Apps Script para habilitar la clasificación explícita de conflictos. Asistencias mantiene su cola independiente. Las páginas de la raíz y las copias de `apk/www/` son fuentes separadas; los cambios en una no se copian automáticamente a la otra.
+
+## Diseño responsivo de Asistencias
+
+- Pase de lista, equipos de proyectos, tareas, evidencias y grupos usan tarjetas, acordeones o formularios apilados. En Proyectos, los equipos se muestran en una columna en celular y dos en tablet.
+- La matriz de asistencia conserva la tabla para comparar fechas y alumnos; permite alternar entre «Todo» y «Ponderaciones». En pantallas estrechas se desplaza horizontalmente, anuncia esa acción y mantiene fija la columna identificadora. Tablas que no desbordan no reciben el aviso.
+- Las tablas secundarias de mantenimiento siguen siendo tablas desplazables, con acceso por teclado y aviso solo cuando el contenido excede el ancho disponible.
+
+## Diseño responsivo de Minutas
+
+- El índice del APK abre Minutas en `dist/minutas/`; el enlace «Menú» de la vista permite regresar al lanzador.
+- En celular y tablet, los proyectos y las minutas se presentan como tarjetas Bootstrap; en pantallas amplias se conserva la tabla de minutas y su selector de vista.
+- El encabezado respeta el área segura de Android y los textos largos se ajustan dentro de tarjetas, filtros y datos de sesión.
 
 ---
 
