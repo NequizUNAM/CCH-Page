@@ -5,12 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
 
-function incluirBitacorasEnApk() {
+function incluirMinutasEnApk() {
+  let outputDirectory = resolve(projectRoot, 'dist');
   return {
-    name: 'incluir-bitacoras-en-apk',
+    name: 'incluir-minutas-en-apk',
+    configResolved(config) {
+      outputDirectory = resolve(config.root, config.build.outDir);
+    },
     writeBundle() {
-      const source = resolve(projectRoot, '..', 'bitacoras');
-      const destination = resolve(projectRoot, 'dist', 'bitacoras');
+      const source = resolve(projectRoot, '..', 'minutas');
+      const destination = resolve(outputDirectory, 'minutas');
       mkdirSync(destination, { recursive: true });
       ['index.html', 'styles.css', 'renderizador.js', 'app.js', 'env.js']
         .forEach((file) => copyFileSync(
@@ -24,7 +28,7 @@ function incluirBitacorasEnApk() {
 export default defineConfig({
   root: 'www',
   publicDir: '.',
-  plugins: [incluirBitacorasEnApk()],
+  plugins: [incluirMinutasEnApk()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

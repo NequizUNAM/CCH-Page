@@ -16,6 +16,18 @@
   var R = window.MinutasRender;
   var CLAVE_SESION = 'minutas-session';
   var PROYECTOS_POR_PAGINA = 5;
+  var miniaturasProtegidas = Object.create(null);
+  var SVG_MINIATURA_VACIA = 'data:image/svg+xml;charset=UTF-8,' +
+    encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72">' +
+      '<rect width="96" height="72" rx="8" fill="#eef1f5"/>' +
+      '<rect x="22" y="15" width="52" height="42" rx="4" fill="none" ' +
+      'stroke="#8290a3" stroke-width="3"/>' +
+      '<circle cx="37" cy="29" r="5" fill="#8290a3"/>' +
+      '<path d="m27 51 15-14 10 9 8-7 9 12" fill="none" ' +
+      'stroke="#8290a3" stroke-width="3" stroke-linecap="round" ' +
+      'stroke-linejoin="round"/></svg>');
+  var consultaVistaMovil = window.matchMedia
+    ? window.matchMedia('(max-width: 991.98px)') : null;
 
   /* ---------------------------------------------------------------- */
   /* Estado                                                            */
@@ -25,13 +37,16 @@
     indice: null,          // respuesta de action=indice
     paginaProyectos: 0,
     proyecto: null,        // respuesta de action=proyecto
+    proyectoBase: null,
     slugActual: null,
     tab: 'minutas',
     ordenDesc: true,       // minutas: más reciente primero
     filtroTipo: 'todos',
     busqueda: '',
     filtroResponsable: 'todos',
-    vistaMinutas: 'tabla',
+    vistaMinutas: consultaVistaMovil && consultaVistaMovil.matches
+      ? 'tarjetas' : 'tabla',
+    vistaMinutasManual: false,
     etag: '',
     sessionToken: '',
     usuario: '',
@@ -42,6 +57,26 @@
     cambioTab: 0,
     editor: null
   };
+
+  var ICONOS_UI = {
+    imagen: '<rect x="3" y="3" width="18" height="18" rx="3"></rect>' +
+      '<circle cx="8.5" cy="8.5" r="1.5"></circle>' +
+      '<path d="m21 15-5-5L5 21"></path>',
+    archivo: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>' +
+      '<path d="M14 2v6h6M8 13h8M8 17h8"></path>',
+    abrir: '<path d="M14 3h7v7M10 14 21 3"></path>' +
+      '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>',
+    descargar: '<path d="M12 3v12m0 0 4-4m-4 4-4-4"></path>' +
+      '<path d="M5 17v3h14v-3"></path>',
+    buscar: '<circle cx="11" cy="11" r="7"></circle>' +
+      '<path d="m20 20-4-4"></path>',
+    ordenar: '<path d="m7 4 0 16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"></path>'
+  };
+
+  function iconoUI(nombre) {
+    return '<svg class="icono-ui" viewBox="0 0 24 24" aria-hidden="true" ' +
+      'focusable="false">' + (ICONOS_UI[nombre] || ICONOS_UI.archivo) + '</svg>';
+  }
 
   /* ---------------------------------------------------------------- */
   /* Utilidades de DOM                                                 */
@@ -92,14 +127,18 @@
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify(payload)
     }).catch(function (err) {
-      throw new Error('El navegador no pudo leer la respuesta de Apps Script ' +
+      var error = new Error('El navegador no pudo leer la respuesta de Apps Script ' +
         '(CORS o HTTP 401). Para el login propio, el Web App debe estar ' +
         'desplegado como "Ejecutar como: Yo" y "Quién tiene acceso: Cualquier ' +
         'persona". Si tu organización bloquea acceso anónimo, este login no ' +
         'puede usar ese despliegue. ' + err.message);
+      error.code = 'NETWORK';
+      throw error;
     }).then(function (resp) {
       if (!resp.ok) {
-        throw new Error('El servidor respondió HTTP ' + resp.status);
+        var error = new Error('El servidor respondió HTTP ' + resp.status);
+        if (resp.status >= 500) error.code = 'NETWORK';
+        throw error;
       }
       return resp.text();
     }).then(function (texto) {
@@ -127,10 +166,459 @@
     });
   }
 
-  function enviarEdicion(payload) {
-    return solicitarApi(Object.assign({}, payload, {
-      sessionToken: estado.sessionToken
-    }));
+  function recuperarMiniaturaProtegida(img) {
+    var slug = img.getAttribute('data-project-slug') || '';
+    var fileId = img.getAttribute('data-drive-id') || '';
+    if (!slug || !fileId || !estado.sessionToken || !apiConfigurada()) {
+      establecerMiniaturaVacia(img);
+      return;
+    }
+
+    var clave = slug + ':' + fileId;
+    if (!miniaturasProtegidas[clave]) {
+      miniaturasProtegidas[clave] = solicitarApi({
+        action: 'miniatura',
+        slug: slug,
+        fileId: fileId,
+        sessionToken: estado.sessionToken
+      }).then(function (datos) {
+        if (typeof datos.dataUrl !== 'string' ||
+            !/^data:image\/(?:jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(datos.dataUrl)) {
+          throw new Error('El servidor no devolvió una miniatura válida.');
+        }
+        return datos.dataUrl;
+      }).catch(function (error) {
+        delete miniaturasProtegidas[clave];
+        throw error;
+      });
+    }
+
+    miniaturasProtegidas[clave].then(function (dataUrl) {
+      if (document.documentElement.contains(img)) img.src = dataUrl;
+    }).catch(function (error) {
+      console.warn('No se pudo cargar la miniatura protegida de Drive.', error);
+      establecerMiniaturaVacia(img);
+    });
+  }
+
+  function establecerMiniaturaVacia(img) {
+    img.dataset.miniaturaVacia = 'true';
+    img.src = SVG_MINIATURA_VACIA;
+    img.alt = 'Vista previa no disponible';
+    img.title = 'Vista previa no disponible';
+  }
+
+  function manejarErrorMiniatura(evento) {
+    var img = evento.target;
+    if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-drive-id')) return;
+    if (img.dataset.miniaturaVacia === 'true') return;
+    if (img.dataset.miniaturaProtegida === 'true') {
+      establecerMiniaturaVacia(img);
+      return;
+    }
+    img.dataset.miniaturaProtegida = 'true';
+    recuperarMiniaturaProtegida(img);
+  }
+
+  var Outbox = {
+    DB_NAME: 'minutas-offline-queue',
+    STORE_NAME: 'changes',
+    RETRY_MS: 2000,
+    MAX_RETRY_MS: 30000,
+    db: null,
+    ready: null,
+    jobs: [],
+    running: false,
+    retryTimer: null,
+
+    init: function () {
+      if (this.ready) return this.ready;
+      this.ready = new Promise(function (resolve) {
+        if (!window.indexedDB) {
+          Outbox.render();
+          resolve(false);
+          return;
+        }
+        var request = window.indexedDB.open(Outbox.DB_NAME, 1);
+        request.onupgradeneeded = function () {
+          if (!request.result.objectStoreNames.contains(Outbox.STORE_NAME)) {
+            request.result.createObjectStore(Outbox.STORE_NAME, { keyPath: 'id' });
+          }
+        };
+        request.onsuccess = function () {
+          Outbox.db = request.result;
+          var tx = Outbox.db.transaction(Outbox.STORE_NAME, 'readonly');
+          var read = tx.objectStore(Outbox.STORE_NAME).getAll();
+          read.onsuccess = function () {
+            Outbox.jobs = (read.result || []).sort(function (a, b) {
+              return a.createdAt - b.createdAt;
+            });
+            Outbox.render();
+            resolve(true);
+          };
+          read.onerror = function () {
+            Outbox.render();
+            resolve(false);
+          };
+        };
+        request.onerror = function () {
+          Outbox.render();
+          resolve(false);
+        };
+        request.onblocked = function () {
+          mensaje('No se pudo abrir la cola local. Cierra otras pestañas de Minutas e intenta de nuevo.', 'error');
+        };
+      });
+      return this.ready;
+    },
+
+    persist: function (job) {
+      if (!this.db) return Promise.reject(new Error('El almacenamiento local de cambios no está disponible.'));
+      return new Promise(function (resolve, reject) {
+        var tx = Outbox.db.transaction(Outbox.STORE_NAME, 'readwrite');
+        tx.objectStore(Outbox.STORE_NAME).put(job);
+        tx.oncomplete = resolve;
+        tx.onerror = function () { reject(tx.error || new Error('No se pudo guardar el cambio localmente.')); };
+        tx.onabort = function () { reject(tx.error || new Error('No se pudo guardar el cambio localmente.')); };
+      });
+    },
+
+    remove: function (job) {
+      if (!this.db) return Promise.reject(new Error('El almacenamiento local de cambios no está disponible.'));
+      return new Promise(function (resolve, reject) {
+        var tx = Outbox.db.transaction(Outbox.STORE_NAME, 'readwrite');
+        tx.objectStore(Outbox.STORE_NAME).delete(job.id);
+        tx.oncomplete = resolve;
+        tx.onerror = function () { reject(tx.error || new Error('No se pudo retirar el cambio local.')); };
+        tx.onabort = function () { reject(tx.error || new Error('No se pudo retirar el cambio local.')); };
+      });
+    },
+
+    enqueue: function (params) {
+      return this.init().then(function (available) {
+        if (!available) {
+          if (!navigator.onLine) {
+            throw new Error('No hay conexión y el almacenamiento local no está disponible; el cambio no se guardó.');
+          }
+          return solicitarApi(Object.assign({}, params, {
+            sessionToken: estado.sessionToken
+          })).then(function (data) {
+            return { queued: false, data: data };
+          });
+        }
+        var id = window.crypto && window.crypto.randomUUID
+          ? window.crypto.randomUUID()
+          : Date.now() + '-' + Math.random().toString(36).slice(2);
+        var job = {
+          id: id,
+          owner: estado.usuario,
+          createdAt: Date.now(),
+          attempts: 0,
+          state: 'pending',
+          params: params
+        };
+        return Outbox.persist(job).then(function () {
+          Outbox.jobs.push(job);
+          Outbox.render();
+          Outbox.kick();
+          return { queued: true, job: job };
+        });
+      });
+    },
+
+    complete: function (job, data) {
+      var index = this.jobs.indexOf(job);
+      if (index < 0) {
+        return Promise.reject(new Error('El cambio ya no está en la cola local.'));
+      }
+      var next = null;
+      for (var i = index + 1; i < this.jobs.length; i++) {
+        if (this.jobs[i].owner === job.owner &&
+            this.jobs[i].params.slug === job.params.slug) {
+          next = this.jobs[i];
+          break;
+        }
+      }
+      if (next) {
+        next.params.etag = data.etag;
+        next.state = 'pending';
+        delete next.error;
+      }
+      return new Promise(function (resolve, reject) {
+        var tx = Outbox.db.transaction(Outbox.STORE_NAME, 'readwrite');
+        var store = tx.objectStore(Outbox.STORE_NAME);
+        store.delete(job.id);
+        if (next) store.put(next);
+        tx.oncomplete = function () {
+          Outbox.jobs.splice(index, 1);
+          resolve();
+        };
+        tx.onerror = function () { reject(tx.error || new Error('No se pudo actualizar la cola local.')); };
+        tx.onabort = function () { reject(tx.error || new Error('No se pudo actualizar la cola local.')); };
+      });
+    },
+
+    kick: function () {
+      if (this.running || !this.jobs.length) {
+        this.render();
+        return;
+      }
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+      }
+      var job = this.jobs[0];
+      if (!navigator.onLine || !estado.sessionToken ||
+          estado.usuario !== job.owner || estado.rol !== 'editor' ||
+          job.state === 'error' || job.state === 'conflict') {
+        this.render();
+        return;
+      }
+      this.drain();
+    },
+
+    drain: function () {
+      if (this.running) return;
+      this.running = true;
+      this.render();
+      var self = this;
+      (async function () {
+        try {
+          while (self.jobs.length) {
+            var job = self.jobs[0];
+            if (!navigator.onLine || !estado.sessionToken ||
+                estado.usuario !== job.owner || estado.rol !== 'editor' ||
+                job.state === 'error' || job.state === 'conflict') break;
+            var data;
+            try {
+              data = await solicitarApi(Object.assign({}, job.params, {
+                sessionToken: estado.sessionToken
+              }));
+            } catch (error) {
+              if (error.code === 'AUTH_REQUIRED') {
+                mostrarLogin(error.message);
+                break;
+              }
+              job.state = error.code === 'CONFLICT' ? 'conflict'
+                : error.code === 'NETWORK' || error.code === 'RETRYABLE'
+                  ? 'pending' : 'error';
+              job.error = error.message;
+              if (job.state !== 'pending') {
+                try { await self.persist(job); }
+                catch (storageError) {
+                  mensaje('No se pudo conservar el estado del cambio local: ' +
+                    storageError.message, 'error');
+                }
+              } else {
+                job.attempts++;
+                try { await self.persist(job); }
+                catch (storageError) {
+                  mensaje('No se pudo actualizar el reintento local: ' +
+                    storageError.message, 'error');
+                }
+                var delay = Math.min(self.RETRY_MS *
+                  Math.pow(2, Math.min(job.attempts - 1, 4)), self.MAX_RETRY_MS);
+                self.retryTimer = setTimeout(function () {
+                  self.retryTimer = null;
+                  self.kick();
+                }, delay);
+              }
+              self.render();
+              break;
+            }
+            if (!data.bitacora || !data.etag) {
+              job.state = 'conflict';
+              job.error = 'El servidor no confirmó el resultado de la edición; revisa la versión actual antes de reintentar.';
+              try { await self.persist(job); }
+              catch (storageError) {
+                mensaje('No se pudo conservar el cambio para revisión: ' +
+                  storageError.message, 'error');
+              }
+              break;
+            }
+            try {
+              await self.complete(job, data);
+            } catch (storageError) {
+              job.state = 'conflict';
+              job.error = 'El servidor respondió, pero no se pudo actualizar la cola local. Revisa el proyecto antes de reintentar.';
+              try { await self.persist(job); }
+              catch (persistError) {
+                mensaje('No se pudo conservar el estado de la cola: ' +
+                  persistError.message, 'error');
+              }
+              break;
+            }
+            if (estado.slugActual === job.params.slug && estado.proyectoBase) {
+              estado.proyectoBase.bitacora = data.bitacora;
+              estado.proyectoBase.etag = data.etag;
+              reconstruirProyecto();
+              if (estado.tab === 'pendientes') renderPendientes();
+              else renderMinutas();
+            }
+            actualizarResumenProyecto(job.params.slug, data.bitacora);
+            self.render();
+          }
+        } finally {
+          self.running = false;
+          self.render();
+        }
+      })();
+    },
+
+    render: function () {
+      var panel = $('sync-status');
+      var text = $('sync-status-text');
+      var list = $('sync-list');
+      var retry = $('sync-retry');
+      if (!panel || !text || !list || !retry) return;
+      panel.hidden = !this.jobs.length;
+      if (!this.jobs.length) return;
+      var blocked = this.jobs.some(function (job) {
+        return job.state === 'error' || job.state === 'conflict';
+      });
+      var canSend = !!estado.sessionToken && estado.rol === 'editor' &&
+        this.jobs[0].owner === estado.usuario;
+      text.textContent = !navigator.onLine
+        ? 'Sin conexión: ' + this.jobs.length + ' cambio(s) guardado(s) en este dispositivo, pendiente(s) por subir.'
+        : blocked
+          ? this.jobs.length + ' cambio(s) pendientes; uno requiere revisión.'
+          : !canSend
+            ? this.jobs.length + ' cambio(s) pendiente(s); inicia sesión con ' +
+              this.jobs[0].owner + ' para subirlos.'
+            : this.running
+              ? 'Subiendo cambios… ' + this.jobs.length + ' pendiente(s).'
+              : this.jobs.length + ' cambio(s) pendiente(s) por subir.';
+      retry.hidden = !canSend || !navigator.onLine || !this.jobs.some(function (job) {
+        return job.state === 'error';
+      });
+      retry.disabled = this.running;
+      list.replaceChildren();
+      this.jobs.forEach(function (job) {
+        var item = document.createElement('li');
+        var row = document.createElement('div');
+        row.className = 'sync-item';
+        var description = document.createElement('span');
+        description.textContent = job.params.slug + ' · ' +
+          (job.params.entidad === 'sesion' ? 'minuta' : 'pendiente') +
+          ' · ' + new Date(job.createdAt).toLocaleString('es-MX') +
+          (job.state === 'conflict' ? ' · conflicto de versión' :
+            job.state === 'error' ? ' · ' + job.error :
+              !navigator.onLine ? ' · esperando conexión' :
+                job.error ? ' · ' + job.error : ' · en cola');
+        row.appendChild(description);
+        if (job.state === 'conflict' && canSend && navigator.onLine) {
+          row.appendChild(crearBotonCola('Revisar y reintentar', function () {
+            Outbox.rebase(job);
+          }));
+        } else if (job.state === 'error' && canSend && navigator.onLine) {
+          row.appendChild(crearBotonCola('Reintentar', function () {
+            job.state = 'pending';
+            delete job.error;
+            Outbox.persist(job).then(function () {
+              Outbox.render();
+              Outbox.kick();
+            }).catch(function (error) {
+              mensaje(error.message, 'error');
+            });
+          }));
+        }
+        row.appendChild(crearBotonCola('Descartar', function () {
+          Outbox.discard(job);
+        }, 'btn-outline-danger'));
+        if (Outbox.running && Outbox.jobs[0] === job) {
+          row.lastChild.disabled = true;
+        }
+        item.appendChild(row);
+        list.appendChild(item);
+      });
+    },
+
+    rebase: function (job) {
+      if (!navigator.onLine || !estado.sessionToken ||
+          estado.usuario !== job.owner || estado.rol !== 'editor') return;
+      pedirJson('proyecto', job.params.slug).then(function (data) {
+        var lista = job.params.entidad === 'sesion'
+          ? data.bitacora && data.bitacora.sesiones
+          : data.bitacora && data.bitacora.pendientes;
+        var registro = lista && lista[job.params.indice];
+        if (!data.etag || !registro ||
+            String(registro.id || '') !== String(job.params.id || '')) {
+          throw new Error('El registro cambió o ya no existe. No se puede reintentar automáticamente.');
+        }
+        if (!window.confirm('La bitácora cambió desde que guardaste sin conexión. ' +
+            '¿Reaplicar estos campos sobre la versión actual?')) return;
+        job.params.etag = data.etag;
+        job.state = 'pending';
+        delete job.error;
+        return Outbox.persist(job).then(function () {
+          if (estado.slugActual === job.params.slug) {
+            estado.proyectoBase = data;
+            reconstruirProyecto();
+            if (estado.tab === 'pendientes') renderPendientes();
+            else renderMinutas();
+          }
+          Outbox.render();
+          Outbox.kick();
+        });
+      }).catch(function (error) {
+        if (manejarSesionExpirada(error)) return;
+        mensaje('No se pudo revisar el cambio pendiente: ' + error.message, 'error');
+      });
+    },
+
+    discard: function (job) {
+      if (!window.confirm('¿Descartar este cambio pendiente? No se enviará a Google Drive.')) return;
+      this.remove(job).then(function () {
+        Outbox.jobs = Outbox.jobs.filter(function (item) { return item.id !== job.id; });
+        reconstruirProyecto();
+        if (estado.proyecto) {
+          if (estado.tab === 'pendientes') renderPendientes();
+          else renderMinutas();
+        }
+        Outbox.render();
+        if (!Outbox.jobs.length) mensaje('Se descartó el cambio local.', 'info');
+        else Outbox.kick();
+      }).catch(function (error) {
+        mensaje('No se pudo descartar el cambio local: ' + error.message, 'error');
+      });
+    }
+  };
+
+  function crearBotonCola(texto, accion, clase) {
+    var boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'btn btn-sm ' + (clase || 'btn-outline-primary');
+    boton.textContent = texto;
+    boton.addEventListener('click', accion);
+    return boton;
+  }
+
+  function reconstruirProyecto() {
+    if (!estado.proyectoBase) return;
+    estado.proyecto = JSON.parse(JSON.stringify(estado.proyectoBase));
+    estado.etag = estado.proyectoBase.etag || '';
+    Outbox.jobs.forEach(function (job) {
+      if (job.owner !== estado.usuario || job.params.slug !== estado.slugActual) return;
+      var lista = job.params.entidad === 'sesion'
+        ? estado.proyecto.bitacora && estado.proyecto.bitacora.sesiones
+        : estado.proyecto.bitacora && estado.proyecto.bitacora.pendientes;
+      var registro = lista && lista[job.params.indice];
+      if (registro && String(registro.id || '') === String(job.params.id || '')) {
+        Object.assign(registro, job.params.cambios);
+      }
+    });
+  }
+
+  function actualizarResumenProyecto(slug, bitacora) {
+    if (!bitacora || !estado.indice || !Array.isArray(estado.indice.proyectos)) return;
+    var resumen = estado.indice.proyectos.filter(function (proyecto) {
+      return proyecto.slug === slug;
+    })[0];
+    if (!resumen) return;
+    resumen.sesiones = (bitacora.sesiones || []).length;
+    resumen.pendientesAbiertos = (bitacora.pendientes || [])
+      .filter(function (pendiente) { return R.esPendienteAbierto(pendiente.estado); }).length;
+    renderProyectos(estado.indice.proyectos);
   }
 
   function mostrarApp(usuario, rol) {
@@ -141,9 +629,12 @@
     $('sesion-activa').hidden = false;
     $('sesion-usuario').textContent = usuario + ' · ' +
       (rol === 'editor' ? 'Editor' : 'Lector');
+    Outbox.render();
+    Outbox.kick();
   }
 
   function mostrarLogin(errorTexto) {
+    miniaturasProtegidas = Object.create(null);
     estado.sessionToken = '';
     estado.usuario = '';
     estado.rol = '';
@@ -157,6 +648,7 @@
     $('app-content').hidden = true;
     $('sesion-activa').hidden = true;
     $('login-panel').hidden = false;
+    Outbox.render();
     var error = $('login-error');
     error.textContent = errorTexto || '';
     error.hidden = !errorTexto;
@@ -205,6 +697,7 @@
       }
       $('login-clave').value = '';
       mostrarApp(datos.usuario, datos.rol);
+      Outbox.kick();
       cargarIndice();
     }).catch(function (err) {
       error.textContent = err.message;
@@ -264,8 +757,10 @@
     limpiarMensaje();
     cargarIndicador('Cargando proyectos…', true);
     var cont = $('lista-proyectos');
+    var contMovil = $('lista-proyectos-movil');
     if (cont) cont.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
       'Cargando proyectos…</td></tr>';
+    if (contMovil) contMovil.innerHTML = '';
     pedirJson('indice').then(function (datos) {
       estado.indice = datos;
       estado.paginaProyectos = 0;
@@ -278,6 +773,7 @@
         ' Revisa que el Web App esté desplegado y que env.js tenga la ' +
         'URL /exec correcta.', 'error');
       if (cont) cont.innerHTML = '';
+      if (contMovil) contMovil.innerHTML = '';
     }).then(function () {
       cargarIndicador('', false);
     });
@@ -286,6 +782,7 @@
   function renderProyectos(proyectos) {
     var cont = $('lista-proyectos');
     if (!cont) return;
+    var contMovil = $('lista-proyectos-movil');
     var paginacion = $('proyectos-paginacion');
     var totalPaginas = Math.ceil(proyectos.length / PROYECTOS_POR_PAGINA);
     estado.paginaProyectos = Math.max(0, Math.min(
@@ -294,6 +791,9 @@
     if (!proyectos.length) {
       cont.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
         'No hay proyectos activos.</td></tr>';
+      if (contMovil) {
+        contMovil.innerHTML = '<div class="col"><p class="vacio mb-0">No hay proyectos activos.</p></div>';
+      }
       if (paginacion) paginacion.hidden = true;
       return;
     }
@@ -318,6 +818,38 @@
         'data-abrir-proyecto aria-label="Ver ' +
         R.escapeHtml(p.nombre || p.slug) + '">Abrir</button></td></tr>';
     }).join('');
+    if (contMovil) {
+      contMovil.innerHTML = proyectosPagina.map(function (p) {
+        var color = p.color || '#002663';
+        var slug = R.escapeHtml(p.slug);
+        var nombre = R.escapeHtml(p.nombre || p.slug);
+        return '<div class="col"><article class="card h-100 proyecto-card" ' +
+          'style="--color-proyecto:' + R.escapeHtml(color) + '">' +
+          '<div class="card-body d-flex flex-column">' +
+          '<div class="d-flex justify-content-between align-items-center gap-2">' +
+          '<span class="badge rounded-pill text-bg-light">Folio ' +
+          R.escapeHtml(p.folio || '—') + '</span>' +
+          '<span class="proyecto-color" aria-hidden="true"></span></div>' +
+          '<h3 class="h6 card-title text-break mt-3 mb-1">' + nombre + '</h3>' +
+          (p.hashtag ? '<p class="small text-secondary text-break mb-3">' +
+            R.escapeHtml(p.hashtag) + '</p>' : '<div class="mb-3"></div>') +
+          '<div class="row row-cols-3 g-2 mt-auto" aria-label="Resumen del proyecto">' +
+          '<div class="col"><div class="proyecto-indicador">' +
+          '<strong>' + (Number(p.sesiones) || 0) + '</strong><span>Minutas</span></div></div>' +
+          '<div class="col"><div class="proyecto-indicador">' +
+          '<strong>' + (Number(p.pendientesAbiertos) || 0) + '</strong><span>Pendientes</span></div></div>' +
+          '<div class="col"><div class="proyecto-indicador">' +
+          '<strong>' + (Number(p.hitos) || 0) + '</strong><span>Hitos</span></div></div>' +
+          '</div><button type="button" class="btn btn-primary w-100 mt-3" ' +
+          'data-abrir-proyecto data-slug="' + slug + '" aria-label="Ver ' +
+          nombre + '">Abrir proyecto</button></div></article></div>';
+      }).join('');
+      contMovil.querySelectorAll('[data-abrir-proyecto]').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+          cargarProyecto(boton.getAttribute('data-slug'));
+        });
+      });
+    }
 
     if (paginacion) {
       var desde = inicio + 1;
@@ -393,8 +925,10 @@
           'permite editar. Publica la versión actual de Code.gs; por ahora ' +
           'el proyecto se muestra en modo de solo lectura.', 'error');
       }
+      estado.proyectoBase = JSON.parse(JSON.stringify(datos));
       estado.proyecto = datos;
       estado.etag = apiActualizada ? datos.etag : '';
+      reconstruirProyecto();
       var p = datos.proyecto || {};
       var encabezado = $('vista-proyecto');
       encabezado.style.setProperty('--color-proyecto', p.color || '#002663');
@@ -540,18 +1074,17 @@
       s.evidencias || [], estado.proyecto.evidencias || []);
     if (!evidencias.length) return '';
     var items = evidencias.map(function (ev) {
-      var tipoMime = ev.mime || ev.mimeType || '';
-      var mini = tipoMime.indexOf('image/') === 0 && ev.miniatura
-        ? '<img src="' + R.escapeHtml(ev.miniatura) + '" alt="' +
-          R.escapeHtml(ev.pie || ev.nombre || 'Evidencia') + '" loading="lazy">'
-        : '<span class="sin-miniatura">📄</span>';
+      var mini = htmlMiniaturaEvidencia(
+        ev, estado.slugActual, ev.pie || ev.nombre || 'Evidencia'
+      );
       return '<figure class="evidencia">' + mini +
         '<figcaption>' +
         (ev.pie ? '<span class="pie">' + R.escapeHtml(ev.pie) + '</span>' : '') +
         '<span class="nombre-archivo">' + R.escapeHtml(ev.nombre || '') + '</span>' +
         '<span class="tamano">' + R.formatearTamano(ev.tamano) + '</span>' +
-        (ev.url ? ' <a href="' + R.escapeHtml(ev.url) +
-          '" target="_blank" rel="noopener noreferrer">Ver en Drive ↗</a>' : '') +
+        (ev.url ? '<a class="evidencia-accion" href="' +
+          R.escapeHtml(ev.url) + '" target="_blank" rel="noopener noreferrer">' +
+          iconoUI('abrir') + '<span>Abrir en Drive</span></a>' : '') +
         '</figcaption></figure>';
     }).join('');
     return '<div class="evidencias-sesion"><h5>Evidencias</h5>' +
@@ -566,6 +1099,32 @@
     } catch (err) {
       return '';
     }
+  }
+
+  function esImagenEvidencia(evidencia) {
+    var mime = String(evidencia.mime || evidencia.mimeType || '').toLowerCase();
+    return mime.indexOf('image/') === 0 ||
+      /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(evidencia.nombre || ''));
+  }
+
+  function htmlMiniaturaEvidencia(evidencia, slug, alt) {
+    if (!esImagenEvidencia(evidencia)) {
+      return '<span class="sin-miniatura" role="img" aria-label="Archivo adjunto">' +
+        iconoUI('archivo') + '</span>';
+    }
+    var driveId = String(evidencia.driveId || evidencia.id ||
+      R.extraerIdDrive(evidencia.url) || R.extraerIdDrive(evidencia.miniatura));
+    var src = urlDriveSegura(evidencia.miniatura) ||
+      (driveId ? R.urlMiniatura(driveId) : '');
+    if (!src) {
+      return '<span class="sin-miniatura" role="img" aria-label="Vista previa no disponible">' +
+        iconoUI('imagen') + '</span>';
+    }
+    return '<img class="miniatura-evidencia" src="' + R.escapeHtml(src) +
+      '" alt="' + R.escapeHtml(alt || 'Evidencia') +
+      '" data-project-slug="' + R.escapeHtml(slug || '') +
+      '" data-drive-id="' + R.escapeHtml(driveId) +
+      '" loading="lazy" decoding="async">';
   }
 
   function adjuntosSesion(sesion) {
@@ -589,7 +1148,8 @@
         if (src) imagenes.push({
           nombre: nombre || 'Imagen adjunta',
           src: src,
-          url: url
+          url: url,
+          driveId: R.extraerIdDrive(url)
         });
       } else if (esPdf) {
         pdfs.push({ nombre: nombre || 'Documento PDF', url: url });
@@ -646,7 +1206,7 @@
     if (!sesiones.length) {
       tabla.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4">' +
         'No hay minutas que coincidan con el filtro.</td></tr>';
-      cont.innerHTML = '<p class="vacio">No hay minutas que coincidan con el filtro.</p>';
+      cont.innerHTML = '<div class="col-12"><p class="vacio">No hay minutas que coincidan con el filtro.</p></div>';
       aplicarVistaMinutas();
       return;
     }
@@ -696,7 +1256,7 @@
 
     cont.innerHTML = sesiones.map(function (s) {
       var indice = estado.proyecto.bitacora.sesiones.indexOf(s);
-      return '<article class="sesion">' +
+      return '<div class="col"><article class="sesion h-100">' +
         '<header><span class="tipo">' + R.iconoTipo(s.tipo) + ' ' +
         R.escapeHtml(R.tipoNormalizado(s.tipo)) + '</span>' +
         '<h3>' + R.escapeHtml(s.titulo || '(Sin título)') + '</h3></header>' +
@@ -711,7 +1271,7 @@
         R.escapeHtml(s.id || '') + '">Descargar .doc</button>' +
         '<button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="' +
         indice + '">' + (puedeEditar ? 'Editar' : 'Ver') + '</button>' +
-        '</div></article>';
+        '</div></article></div>';
     }).join('');
 
     cont.querySelectorAll('[data-exportar-md]').forEach(function (b) {
@@ -743,8 +1303,14 @@
   function mostrarImagenGaleria() {
     var imagen = estado.galeriaImagenes[estado.indiceImagenGaleria];
     if (!imagen) return;
-    $('galeria-imagen').src = imagen.src;
-    $('galeria-imagen').alt = imagen.nombre;
+    var imagenEl = $('galeria-imagen');
+    imagenEl.removeAttribute('data-miniatura-protegida');
+    imagenEl.removeAttribute('data-miniatura-vacia');
+    imagenEl.src = imagen.src;
+    imagenEl.alt = imagen.nombre;
+    imagenEl.setAttribute('data-project-slug', estado.slugActual || '');
+    if (imagen.driveId) imagenEl.setAttribute('data-drive-id', imagen.driveId);
+    else imagenEl.removeAttribute('data-drive-id');
     $('galeria-nombre').textContent = imagen.nombre;
     $('galeria-enlace').href = imagen.url;
     $('galeria-contador').textContent =
@@ -857,8 +1423,9 @@
     if (orden) {
       orden.addEventListener('click', function () {
         estado.ordenDesc = !estado.ordenDesc;
-        orden.textContent = estado.ordenDesc
-          ? '⇅ Más reciente primero' : '⇅ Más antigua primero';
+        orden.innerHTML = iconoUI('ordenar') + '<span>' +
+          (estado.ordenDesc
+            ? 'Más reciente primero' : 'Más antigua primero') + '</span>';
         renderMinutas();
       });
     }
@@ -874,10 +1441,25 @@
     });
     document.querySelectorAll('[data-vista]').forEach(function (boton) {
       boton.addEventListener('click', function () {
+        estado.vistaMinutasManual = true;
         estado.vistaMinutas = boton.getAttribute('data-vista');
         aplicarVistaMinutas();
       });
     });
+  }
+
+  function initVistaResponsiva() {
+    if (!consultaVistaMovil) return;
+    var cambiarVistaAutomatica = function () {
+      if (estado.vistaMinutasManual) return;
+      estado.vistaMinutas = consultaVistaMovil.matches ? 'tarjetas' : 'tabla';
+      if (estado.proyecto && estado.tab === 'minutas') renderMinutas();
+    };
+    if (consultaVistaMovil.addEventListener) {
+      consultaVistaMovil.addEventListener('change', cambiarVistaAutomatica);
+    } else {
+      consultaVistaMovil.addListener(cambiarVistaAutomatica);
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -1078,7 +1660,7 @@
     };
   }
 
-  function guardarEditor(ev) {
+  async function guardarEditor(ev) {
     ev.preventDefault();
     if (!estado.editor || !estado.editor.puedeEditar) return;
     var form = $('form-editor');
@@ -1090,40 +1672,44 @@
     boton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Guardando…';
     error.hidden = true;
 
-    enviarEdicion({
-      action: 'actualizar',
-      slug: estado.slugActual,
-      entidad: estado.editor.entidad,
-      indice: estado.editor.indice,
-      id: estado.editor.id,
-      etag: estado.etag,
-      cambios: cambiosEditor()
-    }).then(function (datos) {
-      estado.proyecto.bitacora = datos.bitacora;
-      estado.etag = datos.etag;
+    try {
+      var resultado = await Outbox.enqueue({
+        action: 'actualizar',
+        slug: estado.slugActual,
+        entidad: estado.editor.entidad,
+        indice: estado.editor.indice,
+        id: estado.editor.id,
+        etag: estado.etag,
+        cambios: cambiosEditor()
+      });
+      if (!resultado.queued) {
+        estado.proyectoBase.bitacora = resultado.data.bitacora;
+        estado.proyectoBase.etag = resultado.data.etag;
+        reconstruirProyecto();
+        actualizarResumenProyecto(estado.slugActual, resultado.data.bitacora);
+      } else {
+        reconstruirProyecto();
+      }
       cerrarEditor();
       if (estado.tab === 'pendientes') renderPendientes();
       else renderMinutas();
-      if (estado.indice && Array.isArray(estado.indice.proyectos)) {
-        var resumen = estado.indice.proyectos.filter(function (p) {
-          return p.slug === estado.slugActual;
-        })[0];
-        if (resumen) {
-          resumen.sesiones = (datos.bitacora.sesiones || []).length;
-          resumen.pendientesAbiertos = (datos.bitacora.pendientes || [])
-            .filter(function (p) { return R.esPendienteAbierto(p.estado); }).length;
-        }
-        renderProyectos(estado.indice.proyectos);
+      if (resultado.queued && Outbox.jobs.some(function (job) {
+        return job.id === resultado.job.id;
+      })) {
+        mensaje(navigator.onLine
+          ? 'Cambio guardado en este dispositivo y en espera de sincronización.'
+          : 'Cambio guardado en este dispositivo; se subirá al recuperar la conexión.', 'info');
+      } else {
+        mensaje('Cambios guardados en Google Drive.', 'info');
       }
-      mensaje('Cambios guardados en Google Drive.', 'info');
-    }).catch(function (err) {
+    } catch (err) {
       if (manejarSesionExpirada(err)) return;
       error.textContent = err.message;
       error.hidden = false;
-    }).then(function () {
+    } finally {
       boton.disabled = false;
       boton.textContent = textoOriginal;
-    });
+    }
   }
 
   function initEditor() {
@@ -1173,19 +1759,17 @@
   /* ---------------------------------------------------------------- */
 
   function htmlArchivoDrive(f) {
-    var esImagen = (f.mimeType || '').indexOf('image/') === 0;
-    var mini = esImagen && f.miniatura
-      ? '<img src="' + R.escapeHtml(f.miniatura) + '" alt="' +
-        R.escapeHtml(f.nombre) + '" loading="lazy">'
-      : '<span class="sin-miniatura">📄</span>';
+    var mini = htmlMiniaturaEvidencia(f, estado.slugActual, f.nombre);
     return '<figure class="evidencia">' + mini +
       '<figcaption>' +
       '<span class="nombre-archivo">' + R.escapeHtml(f.nombre) + '</span>' +
       '<span class="tamano">' + R.formatearTamano(f.tamano) + '</span>' +
-      ' <a href="' + R.escapeHtml(f.url) +
-      '" target="_blank" rel="noopener noreferrer">Ver ↗</a>' +
-      ' <a href="' + R.escapeHtml(f.descarga) +
-      '" target="_blank" rel="noopener noreferrer">Descargar ⬇</a>' +
+      '<a class="evidencia-accion" href="' + R.escapeHtml(f.url) +
+      '" target="_blank" rel="noopener noreferrer">' + iconoUI('abrir') +
+      '<span>Ver</span></a>' +
+      '<a class="evidencia-accion" href="' + R.escapeHtml(f.descarga) +
+      '" target="_blank" rel="noopener noreferrer">' + iconoUI('descargar') +
+      '<span>Descargar</span></a>' +
       '</figcaption></figure>';
   }
 
@@ -1206,18 +1790,17 @@
           R.escapeHtml(R.formatearFecha(s.fecha)) + '</h4>' +
           '<div class="rejilla-evidencias">' +
           evs.map(function (ev) {
-            var esImagen = (ev.mime || '').indexOf('image/') === 0;
-            var mini = esImagen && ev.miniatura
-              ? '<img src="' + R.escapeHtml(ev.miniatura) + '" alt="' +
-                R.escapeHtml(ev.pie || ev.nombre || 'Evidencia') + '" loading="lazy">'
-              : '<span class="sin-miniatura">📄</span>';
+            var mini = htmlMiniaturaEvidencia(
+              ev, estado.slugActual, ev.pie || ev.nombre || 'Evidencia'
+            );
             return '<figure class="evidencia">' + mini +
               '<figcaption>' +
               (ev.pie ? '<span class="pie">' + R.escapeHtml(ev.pie) + '</span>' : '') +
               '<span class="nombre-archivo">' + R.escapeHtml(ev.nombre || '') + '</span>' +
               '<span class="tamano">' + R.formatearTamano(ev.tamano) + '</span>' +
-              (ev.url ? ' <a href="' + R.escapeHtml(ev.url) +
-                '" target="_blank" rel="noopener noreferrer">Ver en Drive ↗</a>' : '') +
+              (ev.url ? '<a class="evidencia-accion" href="' +
+                R.escapeHtml(ev.url) + '" target="_blank" rel="noopener noreferrer">' +
+                iconoUI('abrir') + '<span>Abrir en Drive</span></a>' : '') +
               '</figcaption></figure>';
           }).join('') + '</div>');
       });
@@ -1442,16 +2025,42 @@
   /* ---------------------------------------------------------------- */
 
   document.addEventListener('DOMContentLoaded', function () {
+    document.addEventListener('error', manejarErrorMiniatura, true);
     $('form-login').addEventListener('submit', iniciarSesion);
     $('cerrar-sesion').addEventListener('click', cerrarSesion);
+    $('sync-retry').addEventListener('click', function () {
+      Outbox.jobs.forEach(function (job) {
+        if (job.state === 'error') {
+          job.state = 'pending';
+          delete job.error;
+        }
+      });
+      Promise.all(Outbox.jobs.map(function (job) {
+        return Outbox.persist(job);
+      })).then(function () {
+        Outbox.render();
+        Outbox.kick();
+      }).catch(function (error) {
+        mensaje('No se pudo reintentar la cola: ' + error.message, 'error');
+      });
+    });
+    window.addEventListener('online', function () { Outbox.kick(); });
+    window.addEventListener('offline', function () { Outbox.render(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') Outbox.kick();
+    });
     initPaginacionProyectos();
     initTabs();
     initFiltrosMinutas();
+    initVistaResponsiva();
     initGaleria();
     initFiltroPendientes();
     initEditor();
     initExportaciones();
-    iniciar();
+    Outbox.init().then(function () {
+      iniciar();
+      Outbox.kick();
+    });
   });
 
 })();

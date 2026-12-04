@@ -193,10 +193,18 @@ body {
 .table-wrap {
   max-height: calc(var(--rows) * var(--row-h) + 2.75rem);
   min-height: 160px; overflow: auto;
+  position: relative;
   border-radius: 16px; border: 1px solid var(--line);
   background: var(--bs-body-bg); box-shadow: var(--shadow);
 }
 .table-wrap.auto-h { max-height: none; min-height: 0; }
+.table-wrap:focus-visible { outline: 2px solid var(--cy); outline-offset: 2px; }
+.table-scroll-hint {
+  position: sticky; left: 0; z-index: 5; width: max-content; max-width: 100%;
+  margin: .35rem 0; padding: .2rem .55rem; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--bs-body-bg); color: var(--muted);
+  font-size: .72rem; line-height: 1.25; pointer-events: none;
+}
 .rows-all .table-wrap { max-height: none; }
 .table-cch { margin: 0; font-size: .85rem; }
 .table-cch th, .table-cch td { white-space: nowrap; vertical-align: middle; text-align: center; }
@@ -599,7 +607,7 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
   .app-nav .navbar-brand { min-width: 0; margin-right: auto; font-size: .95rem; }
   .app-nav .navbar-brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
   #view-admin .card-body .form-select { min-width: 0 !important; }
-  #adm-asis .card-body { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
+  #adm-asis > .card > .apk-group-header { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; gap: 6px; }
   #adm-group { min-width: 0 !important; width: 100% !important; }
   #adm-stats { grid-column: 1 / -1; width: 100%; margin-top: 4px; }
   #adm-toolbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
@@ -723,14 +731,28 @@ body.apk-app .apk-att-control-row input[type="search"] {
   max-width: none !important;
   min-width: 0 !important;
 }
+body.apk-app .apk-att-view-control {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: .25rem;
+}
 body.apk-app .apk-view-buttons {
   display: grid;
   width: 100%;
+  min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 body.apk-app .apk-view-buttons > .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   min-height: 42px;
+  padding: .35rem;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.15;
 }
 body.apk-app .apk-action-grid {
   display: grid;
@@ -776,6 +798,13 @@ body.apk-app .table-wrap {
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
+body.apk-app .apk-att-table-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+}
 body.apk-app .apk-matrix-table {
   width: max-content;
   min-width: 100%;
@@ -811,6 +840,90 @@ body.apk-app .apk-matrix-account {
   color: var(--muted);
   font-size: .7rem;
   line-height: 1.15;
+}
+body.apk-app .apk-project-card,
+body.apk-app .apk-project-card .card-body,
+body.apk-app .apk-project-team-grid,
+body.apk-app .apk-project-team-grid > *,
+body.apk-app .apk-team-card {
+  min-width: 0;
+  max-width: 100%;
+}
+body.apk-app .apk-project-team-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  width: 100%;
+  margin: 0;
+}
+body.apk-app .apk-project-team-grid > .apk-project-team { width: auto; padding: 0; }
+body.apk-app .apk-project-card .card-header {
+  min-width: 0;
+}
+body.apk-app .apk-project-title {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+body.apk-app .apk-project-card .badge,
+body.apk-app .apk-project-component {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+body.apk-app .apk-project-actions {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+body.apk-app .apk-team-card .card-body,
+body.apk-app .apk-team-heading,
+body.apk-app .apk-team-rubrics {
+  min-width: 0;
+  max-width: 100%;
+}
+body.apk-app .apk-team-name,
+body.apk-app .apk-team-member {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+body.apk-app .apk-team-member { white-space: normal; }
+body.apk-app .apk-team-evidence-link {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+}
+body.apk-app .apk-team-rubric {
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .25rem .5rem;
+}
+body.apk-app .apk-team-rubric-label {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+body.apk-app .apk-team-rubric .stars {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+body.apk-app .apk-team-card .form-control {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (min-width: 768px) {
+  body.apk-app .apk-project-team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  body.apk-app .apk-project-team-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 body.apk-app .apk-roll-student {

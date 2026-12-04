@@ -29,6 +29,9 @@
  *   proyecto (con slug)
  *       Devuelve bitacora.json completo, el texto de ficha.md y el
  *       listado real de archivos de Evidencias/ y anexos/.
+ *   miniatura (con slug y fileId)
+ *       Devuelve una miniatura de Drive codificada para el WebView, solo
+ *       si el archivo pertenece al proyecto y la sesión está autenticada.
  *   documentos (con slug)
  *       Devuelve los archivos del directorio del proyecto enlazado
  *       (NNNN) en el espejo Muse (Opción A: enlace por referencia).
@@ -102,6 +105,11 @@ function doPost(e) {
       respuesta.puedeEditar = sesion.rol === 'editor';
     } else if (solicitud.action === 'documentos') {
       respuesta = documentos_(String(solicitud.slug || ''));
+    } else if (solicitud.action === 'miniatura') {
+      respuesta = miniatura_(
+        String(solicitud.slug || ''),
+        String(solicitud.fileId || '')
+      );
     } else if (solicitud.action === 'actualizar') {
       exigirEditorMinutas_(sesion);
       respuesta = actualizarRegistro_(solicitud);
@@ -392,7 +400,9 @@ function aplicarCambios_(registro, entidad, cambios) {
 function actualizarRegistro_(solicitud) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) {
-    throw new Error('Hay otra actualización en curso. Intenta de nuevo.');
+    var actualizacionEnCurso = new Error('Hay otra actualización en curso. Intenta de nuevo.');
+    actualizacionEnCurso.code = 'RETRYABLE';
+    throw actualizacionEnCurso;
   }
   try {
     var vivo = leerIndiceVivo_();
@@ -423,18 +433,25 @@ function actualizarRegistro_(solicitud) {
     var bitacora = leerJSON_(carpeta, BITACORA_NOMBRE);
     if (!bitacora) throw new Error('bitacora.json está vacío o no es válido.');
     if (hashBitacora_(bitacora) !== solicitud.etag) {
-      throw new Error('La bitácora cambió desde que la abriste. Recarga el proyecto antes de guardar.');
+      var conflictoRevision = new Error(
+        'La bitácora cambió desde que la abriste. Revisa la versión actual antes de reintentar.');
+      conflictoRevision.code = 'CONFLICT';
+      throw conflictoRevision;
     }
     var clave = entidad === 'sesion' ? 'sesiones' : 'pendientes';
     if (!Array.isArray(bitacora[clave]) || indice >= bitacora[clave].length) {
-      throw new Error('El registro ya no existe. Recarga el proyecto.');
+      var conflictoRegistro = new Error('El registro ya no existe. Recarga el proyecto.');
+      conflictoRegistro.code = 'CONFLICT';
+      throw conflictoRegistro;
     }
     var registro = bitacora[clave][indice];
     if (!registro || typeof registro !== 'object' || Array.isArray(registro)) {
       throw new Error('El registro de la bitácora no tiene un formato editable.');
     }
     if (String(registro.id || '') !== String(solicitud.id || '')) {
-      throw new Error('El registro cambió de posición. Recarga el proyecto.');
+      var conflictoPosicion = new Error('El registro cambió de posición. Recarga el proyecto.');
+      conflictoPosicion.code = 'CONFLICT';
+      throw conflictoPosicion;
     }
     aplicarCambios_(registro, entidad, solicitud.cambios || {});
     bitacora.revision = (Number(bitacora.revision) || 0) + 1;
@@ -745,6 +762,68 @@ function proyecto_(slug) {
     ficha: leerTexto_(carpeta, FICHA_NOMBRE),
     evidencias: listarArchivos_(buscarCarpeta_(carpeta, EVIDENCIAS_NOMBRE)),
     anexos: listarArchivos_(buscarCarpeta_(carpeta, ANEXOS_NOMBRE))
+  };
+}
+
+function idDriveDesdeUrl_(url) {
+  if (!url) return '';
+  var texto = String(url);
+  var coincidencia = /\/file\/d\/([^/?#]+)/.exec(texto);
+  if (coincidencia) return coincidencia[1];
+  coincidencia = /[?&]id=([^&#]+)/.exec(texto);
+  return coincidencia ? coincidencia[1] : '';
+}
+
+function evidenciaContieneId_(evidencia, id) {
+  if (!evidencia) return false;
+  return String(evidencia.id || evidencia.driveId || '') === id ||
+    idDriveDesdeUrl_(evidencia.url) === id ||
+    idDriveDesdeUrl_(evidencia.miniatura) === id ||
+    idDriveDesdeUrl_(evidencia.descarga) === id;
+}
+
+function proyectoContieneEvidencia_(proyecto, id) {
+  var archivos = (proyecto.evidencias || []).concat(proyecto.anexos || []);
+  if (archivos.some(function (archivo) {
+    return evidenciaContieneId_(archivo, id);
+  })) return true;
+
+  var sesiones = (proyecto.bitacora && proyecto.bitacora.sesiones) || [];
+  return sesiones.some(function (sesion) {
+    return (sesion.evidencias || []).some(function (evidencia) {
+      return evidenciaContieneId_(evidencia, id);
+    });
+  });
+}
+
+function miniatura_(slug, id) {
+  if (!slug || !id) throw new Error('Falta el proyecto o el archivo de imagen.');
+
+  var proyecto = proyecto_(slug);
+  if (!proyecto.ok) throw new Error(proyecto.error || 'Proyecto no encontrado.');
+  if (!proyectoContieneEvidencia_(proyecto, id)) {
+    throw new Error('La imagen no pertenece a las evidencias de este proyecto.');
+  }
+
+  var archivo = DriveApp.getFileById(id);
+  if ((archivo.getMimeType() || '').indexOf('image/') !== 0) {
+    throw new Error('El archivo solicitado no es una imagen.');
+  }
+  var miniatura = archivo.getThumbnail();
+  if (!miniatura) throw new Error('Google Drive no generó una miniatura para esta imagen.');
+
+  var mime = miniatura.getContentType() || 'image/jpeg';
+  if (!/^image\/(?:jpeg|png|gif|webp)$/i.test(mime)) {
+    throw new Error('Google Drive devolvió un formato de miniatura no compatible.');
+  }
+  var bytes = miniatura.getBytes();
+  if (bytes.length > 524288) {
+    throw new Error('La miniatura de Drive excede el tamaño permitido.');
+  }
+
+  return {
+    ok: true,
+    dataUrl: 'data:' + mime + ';base64,' + Utilities.base64Encode(bytes)
   };
 }
 
