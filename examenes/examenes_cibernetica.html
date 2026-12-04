@@ -1549,7 +1549,7 @@ function p2VectorSVG(vals, start, step, threshold = null) {
     <polygon points="480,188 535,207 480,226 425,207" fill="#fff7ed" stroke="#ea580c"/><text x="480" y="211" text-anchor="middle" font-size="10" font-weight="700" fill="#9a3412">¿i válido?</text>
     <path d="M535 207H580V232" stroke="#334155" stroke-width="2" marker-end="url(#pv-arrow)"/><text x="550" y="199" font-size="10" fill="#166534">Sí</text>
     <text x="530" y="248" font-size="11" font-weight="700" fill="#1e293b">V[i] → total</text>
-    <text x="20" y="254" font-size="11" fill="#475569">posX inicial = ${start}; desplazamiento por dato = ${step}; posX final = ${final}</text>
+    <text x="20" y="254" font-size="11" fill="#475569">Posición X inicial = ${start}; desplazamiento por dato = ${step}; posición X final = ${final}</text>
   </svg></div>`;
 }
 function buildP2Unit3(tipo, seed) {
@@ -1558,17 +1558,17 @@ function buildP2Unit3(tipo, seed) {
   const qs = [];
   const push = q => { qs.push(q); return q; };
 
-  /* Bloque I: fundamentos y metodología EPS */
+  /* Bloque I: fundamentos y modelo de entradas, proceso y salidas */
   push(mcQ('pro', '¿Cuál describe mejor un problema determinístico?', 'Calcular el área de un triángulo a partir de una base y una altura conocidas.', ['Predecir cuántos alumnos entrarán al laboratorio.', 'Lanzar dos dados al azar.', 'Generar un enemigo en una coordenada aleatoria.'], rnd, 'Comprender'));
   push(mcQ('pro', '¿Cuál es el orden correcto de la metodología de solución de problemas?', 'Planteamiento/análisis → diseño → prueba de escritorio → redacción final y depuración.', ['Diseño → prueba → análisis → redacción final.', 'Redacción final → prueba → análisis → diseño.', 'Prueba de escritorio → diseño → planteamiento → redacción final.'], rnd, 'Comprender'));
   push(mcQ('pro', 'Un algoritmo solicita cinco calificaciones, las suma y divide entre cinco sin decisiones ni repeticiones dinámicas. ¿Qué estructura usa?', 'Secuencial.', ['Condicional múltiple', 'Probabilística', 'Cíclica'], rnd, 'Comprender'));
-  push(mcQ('pro', '¿Qué caracteriza a una variable bandera (flag)?', 'Guarda Verdadero/Falso para indicar si ocurrió un evento.', ['Cuenta ocurrencias de uno en uno.', 'Acumula siempre valores numéricos.', 'Guarda obligatoriamente el nombre del jugador.'], rnd, 'Recordar'));
-  push(mcQ('pro', 'En el análisis EPS del riego automático, ¿qué es la entrada principal?', 'El porcentaje de humedad de la tierra.', ['El texto “Encendida” o “Apagada”.', 'La operación humedad < 30.', 'El estado final de la bomba.'], rnd, 'Analizar'));
+  push(mcQ('pro', '¿Qué valor guarda una variable booleana usada como bandera para indicar si ocurrió un evento?', 'Guarda Verdadero/Falso para indicar si ocurrió un evento.', ['Cuenta ocurrencias de uno en uno.', 'Acumula siempre valores numéricos.', 'Guarda obligatoriamente el nombre del jugador.'], rnd, 'Recordar'));
+  push(mcQ('pro', 'En el modelo de entradas, proceso y salidas aplicado al riego automático, ¿cuál es el dato de entrada principal?', 'El porcentaje de humedad de la tierra.', ['El texto “Encendida” o “Apagada”.', 'La operación humedad < 30.', 'El estado final de la bomba.'], rnd, 'Analizar'));
 
   /* Bloque II: expresiones y lógica */
-  push(openQ('exp', 'Evalúa: <span class="mono">resultado ← 20 - 12 / 4 * 2 + 5 MOD 2</span>. Escribe solo el resultado.', '15', intRule, 'num', 'Aplicar')).hlp = 'ari';
-  push(mcQ('exp', 'En Scratch, el bloque módulo (17, 5) devuelve…', '2; permite detectar pares, impares y múltiplos.', ['3; calcula cocientes enteros.', '3.4; realiza divisiones decimales.', '0; reinicia acumuladores.'], rnd, 'Comprender'));
-  push(mcQ('exp', '¿Qué operador Scratch representa la conjunción AND?', 'el bloque «y» entre dos condiciones.', ['el bloque «o» entre dos condiciones.', 'el bloque «no» alrededor de una condición.', 'el bloque «preguntar y esperar».'], rnd, 'Recordar'));
+  push(openQ('exp', 'Evalúa: <span class="mono">resultado ← 20 - 12 / 4 * 2 + 5 módulo 2</span>. Escribe solo el resultado.', '15', intRule, 'num', 'Aplicar')).hlp = 'ari';
+  push(mcQ('exp', `Observa el bloque de operador matemático de Scratch. ¿Qué valor devuelve al calcular 17 módulo 5?<div class="my-2">${scratchModuloSVG()}</div>`, '2; es el residuo de dividir 17 entre 5.', ['3; es el cociente entero.', '3.4; es el resultado decimal de la división.', '0; es el valor con el que se reinicia un acumulador.'], rnd, 'Comprender'));
+  push(mcQ('exp', `¿Cuándo resulta verdadera la condición del bloque de conjunción de Scratch?<div class="my-2">${scratchAndSVG()}</div>`, 'Cuando ambas condiciones son verdaderas.', ['Cuando al menos una de las condiciones es verdadera.', 'Cuando ambas condiciones son falsas.', 'Cuando el programa no evalúa ninguna condición.'], rnd, 'Comprender'));
   push(mcQ('exp', 'Con torta = Verdadero, refresco = Verdadero y lloviendo = Verdadero, ¿qué se imprime?', 'Me quedo en casa.', ['Salgo a comprar.', 'No lloviendo.', 'Verdadero.'], rnd, 'Aplicar'));
   push(mcQ('exp', 'Con A = Verdadero, B = Falso y C = Verdadero: <span class="mono">(NO A O B) Y C</span> vale…', 'Falso.', ['Verdadero.', 'Nulo.', 'No es posible evaluarla.'], rnd, 'Aplicar'));
   push(mcQ('exp', '¿Qué expresión permite aprobar por promedio y asistencia, o por ganar el concurso?', '(promedio >= 6.0 Y asistencia >= 80) O concurso == Verdadero', ['(promedio >= 6.0 O asistencia >= 80) Y concurso', 'NO (promedio >= 6.0 Y asistencia >= 80) O concurso', 'promedio >= 6.0 Y asistencia >= 80 Y NO concurso'], rnd, 'Analizar'));
@@ -1577,17 +1577,17 @@ function buildP2Unit3(tipo, seed) {
   push(mcQ('exp', '¿Qué tipo primitivo debe almacenar el estado vivo/eliminado de un personaje?', 'Lógico (booleano).', ['Entero', 'Real', 'Caracter'], rnd, 'Comprender'));
 
   /* Bloque III: símbolos y trazado de diagramas */
-  push(mcQ('alg', '¿Qué símbolo representa una decisión que divide el flujo en Sí/No?', 'Rombo.', ['Rectángulo', 'Óvalo', 'Paralelogramo'], rnd, 'Recordar'));
-  push(mcQ('alg', '¿Qué regla es obligatoria en una decisión estructurada?', 'Debe tener una entrada y dos salidas claramente etiquetadas.', ['Debe tener tres entradas y una salida.', 'Las flechas pueden cruzarse sin sentido.', 'Debe contener obligatoriamente un ciclo.'], rnd, 'Comprender'));
-  push(mcQ('alg', '¿Cómo se distingue visualmente una estructura cíclica?', 'Una flecha regresa desde un proceso hacia un rombo de decisión.', ['Tres óvalos aparecen consecutivamente.', 'El rombo tiene cuatro salidas.', 'Los rectángulos no tienen flechas de salida.'], rnd, 'Comprender'));
-  push(mcQ('alg', 'Un diagrama continúa arriba en la misma hoja. ¿Qué conector se usa?', 'Conector de misma página.', ['Conector fuera de página.', 'Terminal adicional.', 'Línea de flujo sin flecha.'], rnd, 'Recordar'));
-  push(mcQ('alg', `Identifica cada nodo del diagrama.<div class="my-2 fc-wrap">${scratchFlowSVG()}</div>`, '1 terminal, 2 entrada/salida, 3 proceso, 4 decisión, 5 línea de flujo.', ['1 proceso, 2 terminal, 3 decisión, 4 entrada/salida, 5 conector.', 'Todos son procesos.', '1 decisión, 2 terminal, 3 entrada/salida, 4 proceso, 5 conector.'], rnd, 'Analizar'));
-  push(openQ('alg', `Si pts = 50, ¿qué mensaje sigue el diagrama?<div class="my-2 fc-wrap">${scratchFlowSVG()}</div>`, 'NIVEL 2', textRule, 'exact', 'Aplicar')).hlp = 'fc';
+  push(mcQ('alg', `Observa los cinco símbolos numerados. ¿Qué opción relaciona correctamente cada número con su función?<div class="my-2">${flowchartElementsSVG()}</div>`, '1 inicio o fin, 2 entrada o salida, 3 proceso, 4 decisión, 5 conector.', ['1 entrada o salida, 2 proceso, 3 inicio o fin, 4 conector, 5 decisión.', '1 proceso, 2 inicio o fin, 3 conector, 4 entrada o salida, 5 decisión.', '1 inicio o fin, 2 proceso, 3 entrada o salida, 4 conector, 5 decisión.'], rnd, 'Analizar'));
+  push(mcQ('alg', `En la figura, ¿qué debe representar cada una de las dos flechas que salen del rombo de decisión?<div class="my-2">${flowDecisionBranchesSVG()}</div>`, 'Una salida corresponde a «Sí» y otra a «No».', ['Ambas salidas se siguen siempre.', 'Una salida inicia el algoritmo y la otra lo termina.', 'Las dos salidas representan datos de entrada.'], rnd, 'Comprender'));
+  push(mcQ('alg', `En este diagrama, ¿qué indica la flecha que regresa a la condición?<div class="my-2 fc-wrap">${fcLoop({ leer: 'Leer límite', ini: 'contador ← 1', cond: '¿contador ≤ 3?', cuerpo: 'Mostrar contador', inc: 'contador ← contador + 1', esc: 'Fin' })}</div>`, 'Indica que las instrucciones del ciclo se repiten y la condición vuelve a evaluarse.', ['Indica que el programa termina inmediatamente.', 'Indica que el algoritmo solicita otro dato de entrada.', 'Indica que se ejecuta una salida solo una vez.'], rnd, 'Comprender'));
+  push(mcQ('alg', `Para enlazar dos partes de un diagrama en la misma página, ¿qué símbolo se usa como se muestra en la figura?<div class="my-2">${flowConnectorSVG()}</div>`, 'Conector de misma página.', ['Conector fuera de página.', 'Terminal de inicio.', 'Línea de flujo sin flecha.'], rnd, 'Aplicar'));
+  push(mcQ('alg', `¿Qué símbolo representa la condición «puntosTotales ≥ 100» en este diagrama de flujo?<div class="my-2 fc-wrap">${scratchFlowSVG()}</div>`, 'El rombo, que representa una decisión.', ['El óvalo, que representa el inicio o el fin.', 'El rectángulo, que representa un proceso.', 'El paralelogramo, que representa una entrada o una salida.'], rnd, 'Analizar'));
+  push(openQ('alg', `Si la puntuación inicial es 50, ¿qué mensaje sigue el diagrama?<div class="my-2 fc-wrap">${scratchFlowSVG()}</div>`, 'NIVEL 2', textRule, 'exact', 'Aplicar')).hlp = 'fc';
   push(mcQ('alg', '¿Qué tipo de estructura condicional representa el diagrama anterior?', 'Condicional doble: Si–Entonces–SiNo.', ['Condicional simple.', 'Condicional múltiple sin SiNo.', 'Ciclo para.'], rnd, 'Comprender'));
 
   /* Bloque IV: Scratch, ciclos y vector */
-  push(mcQ('cic', 'Con pasos = 1 y el ciclo por siempre sumando 2, ¿qué valor mueve el personaje en la tercera iteración?', '5 pasos.', ['3 pasos', '7 pasos', '1 paso'], rnd, 'Aplicar'));
-  push(mcQ('cic', '¿Por qué un bloque por siempre puede bloquear cálculos sin condición de parada?', 'Crea un ciclo infinito que impide continuar hacia las siguientes instrucciones.', ['Detiene automáticamente el programa al primer cálculo.', 'Solo puede sumar números enteros.', 'Cambia todas las variables a cero.'], rnd, 'Comprender'));
+  push(mcQ('cic', `Si la variable pasos comienza en 1, ¿cuántos pasos mueve el personaje durante la tercera repetición de este programa?<div class="my-2">${scratchForeverSVG()}</div>`, '5 pasos.', ['3 pasos', '7 pasos', '1 paso'], rnd, 'Aplicar'));
+  push(mcQ('cic', `¿Por qué el bloque Scratch «por siempre» puede impedir que continúen las instrucciones colocadas después de él?<div class="my-2">${scratchForeverSVG()}</div>`, 'Repite continuamente los bloques que contiene y no termina por sí solo.', ['Detiene automáticamente el programa después del primer cálculo.', 'Solo puede sumar números enteros.', 'Cambia todas las variables a cero.'], rnd, 'Comprender'));
   push(mcQ('cic', 'En <span class="mono">Para i ← 10 Hasta 1 Con Paso -1</span>, ¿cuál es el límite?', 'i debe llegar a 1 (condición i >= 1).', ['i comienza en 1.', 'El paso modifica i sumando 10.', 'No existe condición de parada.'], rnd, 'Comprender'));
   push(mcQ('cic', '¿Cuál es la diferencia central entre Mientras y Hacer-Mientras?', 'Hacer-Mientras ejecuta el cuerpo al menos una vez antes de evaluar la condición.', ['Mientras siempre ejecuta dos veces.', 'Hacer-Mientras no usa condición.', 'No existe diferencia.'], rnd, 'Comprender'));
   { const vals = [R(8, 18), R(12, 28), R(10, 20), R(15, 25)], start = R(-6, -2) * 10, step = R(2, 5) * 10, final = start + step * vals.length;
@@ -1598,11 +1598,11 @@ function buildP2Unit3(tipo, seed) {
   push(mcQ('cic', '¿Qué representa el pseudocódigo equivalente al recorrido del vector base 0?', 'Para i desde 0 hasta 2 se suman Monedas[i] y se incrementa posX.', ['Se recorren los elementos de 1 hasta 3 multiplicados por i.', 'Solo se procesa el primer elemento.', 'Se reinicia Monedas en cada vuelta.'], rnd, 'Crear'));
 
   /* Bloque V: equivalencias entre paradigmas */
-  push(mcQ('alg', '¿Qué equivale al bloque Scratch «por siempre»?', 'Mientras (Verdadero) Hacer.', ['Repetir 10 veces.', 'Si–Entonces–SiNo.', 'Escribir mensaje.'], rnd, 'Comprender'));
-  push(mcQ('alg', '¿Qué equivale al bloque «repetir (10) veces»?', 'Para i ← 1 Hasta 10 Con Paso 1.', ['Repetir hasta que se cumpla la condición.', 'Mientras (Verdadero).', 'Leer dato.'], rnd, 'Comprender'));
+  push(mcQ('alg', `¿Qué estructura de pseudocódigo equivale al bloque Scratch «por siempre»?<div class="my-2">${scratchForeverSVG()}</div>`, 'Mientras (Verdadero) Hacer.', ['Repetir 10 veces.', 'Si–Entonces–SiNo.', 'Escribir mensaje.'], rnd, 'Comprender'));
+  push(mcQ('alg', `¿Qué estructura de pseudocódigo equivale al bloque Scratch «repetir 10 veces»?<div class="my-2">${scratchRepeatSVG()}</div>`, 'Para i ← 1 Hasta 10 Con Paso 1.', ['Repetir hasta que se cumpla la condición.', 'Mientras (Verdadero).', 'Leer dato.'], rnd, 'Comprender'));
   push(mcQ('alg', `Conecta cada nodo con su equivalente.<div class="my-2">${scratchConnectionSVG()}</div>`, '1-B, 2-D, 3-A, 4-C.', ['1-A, 2-C, 3-B, 4-D.', '1-D, 2-B, 3-C, 4-A.', '1-C, 2-A, 3-D, 4-B.'], rnd, 'Analizar'));
-  push(mcQ('alg', '¿Qué representa el nodo 3 “elemento (i) de [Vector]”?', 'valor ← Vector[i - 1] cuando Scratch usa índices desde 1.', ['Una decisión condicional.', 'Una entrada desde teclado.', 'Un ciclo infinito.'], rnd, 'Analizar'));
-  push(mcQ('alg', '¿Qué equivale al bloque Scratch “preguntar [Dato?] y esperar”?', 'Leer dato mediante un paralelogramo de entrada.', ['Mientras (Verdadero) Hacer.', 'Repetir hasta que termine.', 'Una salida en pantalla.'], rnd, 'Comprender'));
+  push(mcQ('alg', `Si i = 2, ¿qué valor devuelve el bloque Scratch «elemento (i) de [Vector]»?<div class="my-2">${scratchVectorAccessSVG()}</div>`, '25', ['10', '15', '2'], rnd, 'Aplicar'));
+  push(mcQ('alg', `Mientras se ejecuta el bloque Scratch «preguntar [Dato?] y esperar», ¿qué hace el programa?<div class="my-2">${scratchAskSVG()}</div>`, 'Espera a que la persona escriba una respuesta.', ['Continúa de inmediato sin esperar información.', 'Repite la pregunta un número fijo de veces.', 'Muestra la respuesta correcta automáticamente.'], rnd, 'Comprender'));
 
   /* Bloque VI: prueba de escritorio y diseño */
   push(mcQ('alg', '¿Cuál es el propósito principal de una prueba de escritorio?', 'Simular paso a paso el algoritmo y registrar las variables para detectar errores lógicos.', ['Decorarlo con colores.', 'Convertir automáticamente pseudocódigo a Scratch.', 'Eliminar contadores.'], rnd, 'Comprender'));
@@ -1654,11 +1654,11 @@ function scratchFlowSVG() {
     <defs><marker id="sf-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9z" fill="#1e293b"/></marker></defs>
     <rect x="130" y="6" width="110" height="30" rx="15" fill="#dbeafe" stroke="#2563eb"/><text x="185" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="#1e3a8a">Inicio</text>
     <path d="M185 36V56" stroke="#1e293b" marker-end="url(#sf-arrow)"/>
-    <polygon points="130,58 255,58 238,90 113,90" fill="#fef3c7" stroke="#d97706"/><text x="184" y="78" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">Leer pts</text>
+    <polygon points="130,58 255,58 238,90 113,90" fill="#fef3c7" stroke="#d97706"/><text x="184" y="78" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">Leer puntuación</text>
     <path d="M185 90V112" stroke="#1e293b" marker-end="url(#sf-arrow)"/>
-    <rect x="110" y="112" width="150" height="32" fill="#e0e7ff" stroke="#4f46e5"/><text x="185" y="132" text-anchor="middle" font-size="11" font-weight="700" fill="#312e81">bonus ← pts + 50</text>
+    <rect x="75" y="112" width="220" height="32" fill="#e0e7ff" stroke="#4f46e5"/><text x="185" y="132" text-anchor="middle" font-size="11" font-weight="700" fill="#312e81">puntosTotales ← puntuación + 50</text>
     <path d="M185 144V168" stroke="#1e293b" marker-end="url(#sf-arrow)"/>
-    <polygon points="185,168 258,202 185,236 112,202" fill="#fce7f3" stroke="#db2777"/><text x="185" y="206" text-anchor="middle" font-size="11" font-weight="700" fill="#831843">bonus ≥ 100</text>
+    <polygon points="185,168 258,202 185,236 112,202" fill="#fce7f3" stroke="#db2777"/><text x="185" y="206" text-anchor="middle" font-size="11" font-weight="700" fill="#831843">puntosTotales ≥ 100</text>
     <path d="M112 202H62V246" stroke="#1e293b" fill="none" marker-end="url(#sf-arrow)"/><text x="82" y="195" font-size="10" font-weight="800" fill="#dc2626">NO</text>
     <polygon points="24,246 112,246 102,272 14,272" fill="#fef3c7" stroke="#d97706"/><text x="63" y="263" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">Reintenta</text>
     <path d="M258 202H312V246" stroke="#1e293b" fill="none" marker-end="url(#sf-arrow)"/><text x="278" y="195" font-size="10" font-weight="800" fill="#059669">SÍ</text>
@@ -1686,6 +1686,123 @@ function scratchNestedSVG() {
     <rect x="34" y="41" width="210" height="20" rx="3" fill="#9966ff"/><text x="44" y="55" font-size="10.5" font-weight="700" fill="#fff">decir "Puerta abierta"</text>
     <text x="20" y="78" font-size="12" font-weight="800" fill="#fff">si no</text>
     <rect x="34" y="86" width="210" height="18" rx="3" fill="#9966ff"/><text x="44" y="99" font-size="10.5" font-weight="700" fill="#fff">decir "Acceso denegado"</text>
+  </svg></div>`;
+}
+function scratchDiagramSVG(label, height, content) {
+  return `<div class="scratch-wrap"><svg class="scratch-svg" viewBox="0 0 680 ${height}" width="680" role="img" aria-label="${label}">
+    <rect x="5" y="5" width="670" height="${height - 10}" rx="10" fill="#fff" stroke="#cbd5e1"/>
+    <text x="22" y="27" font-size="13" font-weight="800" fill="#0f172a">${label}</text>
+    ${content}
+  </svg></div>`;
+}
+function scratchModuloSVG() {
+  return scratchDiagramSVG('Bloque Scratch para calcular el residuo de una división', 135, `
+    <rect x="24" y="45" width="330" height="50" rx="20" fill="#59c059"/>
+    <rect x="48" y="55" width="58" height="30" rx="15" fill="#fff"/><text x="77" y="75" text-anchor="middle" font-size="15" font-weight="700" fill="#166534">17</text>
+    <text x="177" y="76" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">módulo</text>
+    <rect x="247" y="55" width="58" height="30" rx="15" fill="#fff"/><text x="276" y="75" text-anchor="middle" font-size="15" font-weight="700" fill="#166534">5</text>
+    <text x="390" y="75" font-size="14" font-weight="700" fill="#334155">Calcula el residuo de la división.</text>
+  `);
+}
+function scratchAndSVG() {
+  return scratchDiagramSVG('Bloque Scratch de conjunción lógica', 135, `
+    <polygon points="28,48 48,38 400,38 420,68 400,98 48,98 28,88" fill="#59c059"/>
+    <rect x="61" y="52" width="105" height="32" rx="16" fill="#fff"/><text x="113" y="73" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">llaves = 2</text>
+    <text x="211" y="73" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">y</text>
+    <rect x="258" y="52" width="120" height="32" rx="16" fill="#fff"/><text x="318" y="73" text-anchor="middle" font-size="11" font-weight="700" fill="#166534">alarma activa</text>
+    <text x="448" y="68" font-size="12" font-weight="700" fill="#334155">Combina dos valores</text>
+    <text x="448" y="86" font-size="12" font-weight="700" fill="#334155">de condición en una expresión.</text>
+  `);
+}
+function scratchForeverSVG() {
+  return scratchDiagramSVG('Bloque Scratch por siempre y orden de sus instrucciones', 235, `
+    <path d="M20 43 Q20 34 31 34 H350 V69 H68 V174 H350 V209 H31 Q20 209 20 198 Z" fill="#ffab19"/>
+    <text x="43" y="57" font-size="13" font-weight="800" fill="#fff">por siempre</text>
+    <rect x="80" y="78" width="248" height="38" rx="14" fill="#4c97ff"/>
+    <text x="204" y="102" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">mover (pasos) pasos</text>
+    <rect x="80" y="126" width="248" height="38" rx="14" fill="#ff8c1a"/>
+    <text x="204" y="150" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">cambiar [pasos] por (2)</text>
+    <text x="385" y="55" font-size="12" font-weight="800" fill="#334155">Orden de cada repetición</text>
+    <text x="385" y="90" font-size="12" font-weight="700" fill="#1e293b">1. Mover el personaje</text>
+    <text x="385" y="120" font-size="12" font-weight="700" fill="#1e293b">2. Aumentar pasos en 2</text>
+    <text x="385" y="155" font-size="12" font-weight="700" fill="#1e293b">3. Volver al primer bloque</text>
+    <text x="385" y="190" font-size="11" fill="#475569">La variable pasos comienza con el valor 1.</text>
+  `);
+}
+function scratchRepeatSVG() {
+  return scratchDiagramSVG('Bloque Scratch repetir diez veces', 155, `
+    <path d="M24 50 Q24 40 36 40 H370 V77 H71 V112 H370 V149 H36 Q24 149 24 137 Z" fill="#ffab19"/>
+    <text x="48" y="64" font-size="12" font-weight="800" fill="#fff">repetir</text>
+    <rect x="120" y="45" width="52" height="27" rx="13" fill="#fff"/><text x="146" y="63" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">10</text>
+    <text x="193" y="64" font-size="12" font-weight="800" fill="#fff">veces</text>
+    <rect x="82" y="82" width="260" height="28" rx="12" fill="#4c97ff"/>
+    <text x="212" y="101" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">ejecuta las instrucciones internas</text>
+    <text x="404" y="81" font-size="12" font-weight="700" fill="#334155">El ciclo termina al completar</text>
+    <text x="404" y="101" font-size="12" font-weight="700" fill="#334155">diez repeticiones.</text>
+  `);
+}
+function scratchVectorAccessSVG() {
+  return scratchDiagramSVG('Bloque Scratch para obtener un elemento de una lista', 190, `
+    <rect x="24" y="48" width="250" height="46" rx="18" fill="#ff8c1a"/>
+    <text x="149" y="76" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">elemento (i) de [Vector]</text>
+    <text x="24" y="120" font-size="11" font-weight="700" fill="#334155">i = 2</text>
+    <g font-family="Segoe UI,Arial">
+      <rect x="315" y="46" width="90" height="62" rx="6" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="360" y="65" text-anchor="middle" font-size="10" fill="#475569">posición 1</text><text x="360" y="91" text-anchor="middle" font-size="17" font-weight="800" fill="#9a3412">10</text>
+      <rect x="415" y="46" width="90" height="62" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="3"/>
+      <text x="460" y="65" text-anchor="middle" font-size="10" fill="#166534">posición 2</text><text x="460" y="91" text-anchor="middle" font-size="17" font-weight="800" fill="#166534">25</text>
+      <rect x="515" y="46" width="90" height="62" rx="6" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="560" y="65" text-anchor="middle" font-size="10" fill="#475569">posición 3</text><text x="560" y="91" text-anchor="middle" font-size="17" font-weight="800" fill="#9a3412">15</text>
+    </g>
+    <text x="315" y="140" font-size="11" font-weight="700" fill="#166534">Relaciona la posición con el valor guardado.</text>
+    <text x="24" y="160" font-size="11" fill="#475569">Scratch enumera las posiciones desde 1; algunos pseudocódigos comienzan desde 0.</text>
+  `);
+}
+function scratchAskSVG() {
+  return scratchDiagramSVG('Bloques Scratch para preguntar y leer la respuesta', 155, `
+    <rect x="24" y="48" width="340" height="42" rx="15" fill="#5cb1d6"/>
+    <text x="194" y="74" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">preguntar [Dato?] y esperar</text>
+    <path d="M194 92 V112" stroke="#334155" stroke-width="2"/>
+    <polygon points="194,112 204,122 194,132 184,122" fill="#334155"/>
+    <rect x="390" y="48" width="150" height="42" rx="18" fill="#5cb1d6"/>
+    <text x="465" y="74" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">respuesta</text>
+    <text x="390" y="112" font-size="11" font-weight="700" fill="#334155">El dato escrito queda disponible</text>
+    <text x="390" y="130" font-size="11" font-weight="700" fill="#334155">en el bloque «respuesta».</text>
+  `);
+}
+function flowchartElementsSVG() {
+  return `<div class="scratch-wrap"><svg class="scratch-svg" viewBox="0 0 680 145" width="680" role="img" aria-label="Cinco símbolos numerados de un diagrama de flujo">
+    <rect x="5" y="5" width="670" height="135" rx="10" fill="#fff" stroke="#cbd5e1"/>
+    <text x="340" y="26" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">Símbolos básicos de un diagrama de flujo</text>
+    <rect x="28" y="48" width="82" height="42" rx="21" fill="#ede9fe" stroke="#5b21b6" stroke-width="2"/><text x="69" y="75" text-anchor="middle" font-size="16" font-weight="800" fill="#4c1d95">1</text>
+    <polygon points="158,48 240,48 230,90 148,90" fill="#e6f6ea" stroke="#2f9e44" stroke-width="2"/><text x="194" y="75" text-anchor="middle" font-size="16" font-weight="800" fill="#166534">2</text>
+    <rect x="292" y="48" width="82" height="42" fill="#e7f1fb" stroke="#1c7ed6" stroke-width="2"/><text x="333" y="75" text-anchor="middle" font-size="16" font-weight="800" fill="#1e3a8a">3</text>
+    <polygon points="464,43 507,69 464,95 421,69" fill="#fff4e0" stroke="#f08c00" stroke-width="2"/><text x="464" y="75" text-anchor="middle" font-size="16" font-weight="800" fill="#92400e">4</text>
+    <circle cx="595" cy="69" r="22" fill="#f1f5f9" stroke="#475569" stroke-width="2"/><text x="595" y="75" text-anchor="middle" font-size="16" font-weight="800" fill="#334155">5</text>
+  </svg></div>`;
+}
+function flowDecisionBranchesSVG() {
+  return `<div class="scratch-wrap"><svg class="scratch-svg" viewBox="0 0 500 190" width="500" role="img" aria-label="Rombo de decisión con salidas Sí y No">
+    <rect x="5" y="5" width="490" height="180" rx="10" fill="#fff" stroke="#cbd5e1"/>
+    <polygon points="250,24 330,66 250,108 170,66" fill="#fff4e0" stroke="#f08c00" stroke-width="2"/>
+    <text x="250" y="70" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">¿Se cumple?</text>
+    <path d="M210 87 L137 137" fill="none" stroke="#334155" stroke-width="2"/><path d="M137 137 l11 -2 l-6 10" fill="#334155"/>
+    <path d="M290 87 L363 137" fill="none" stroke="#334155" stroke-width="2"/><path d="M363 137 l-11 -2 l6 10" fill="#334155"/>
+    <text x="151" y="112" font-size="12" font-weight="800" fill="#b91c1c">No</text>
+    <text x="342" y="112" font-size="12" font-weight="800" fill="#15803d">Sí</text>
+    <rect x="74" y="143" width="126" height="28" fill="#e7f1fb" stroke="#1c7ed6"/><text x="137" y="162" text-anchor="middle" font-size="11" font-weight="700" fill="#1e3a8a">Acción alternativa</text>
+    <rect x="300" y="143" width="126" height="28" fill="#e7f1fb" stroke="#1c7ed6"/><text x="363" y="162" text-anchor="middle" font-size="11" font-weight="700" fill="#1e3a8a">Acción elegida</text>
+  </svg></div>`;
+}
+function flowConnectorSVG() {
+  return `<div class="scratch-wrap"><svg class="scratch-svg" viewBox="0 0 520 125" width="520" role="img" aria-label="Dos conectores con la misma letra que enlazan partes del diagrama en una página">
+    <rect x="5" y="5" width="510" height="115" rx="10" fill="#fff" stroke="#cbd5e1"/>
+    <text x="260" y="26" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">Continuación en la misma página</text>
+    <text x="40" y="71" font-size="12" fill="#334155">Primera parte</text>
+    <circle cx="190" cy="68" r="22" fill="#f1f5f9" stroke="#475569" stroke-width="2"/><text x="190" y="73" text-anchor="middle" font-size="15" font-weight="800" fill="#334155">A</text>
+    <path d="M215 68 H300" stroke="#334155" stroke-width="2"/><path d="M300 68 l-10 -6 v12 z" fill="#334155"/>
+    <circle cx="330" cy="68" r="22" fill="#f1f5f9" stroke="#475569" stroke-width="2"/><text x="330" y="73" text-anchor="middle" font-size="15" font-weight="800" fill="#334155">A</text>
+    <text x="370" y="71" font-size="12" fill="#334155">Continuación</text>
   </svg></div>`;
 }
 function buildP2(tipo, seed) {
@@ -2453,7 +2570,29 @@ async function sendResult(st) {
   if (st.status === 'pend') SEND.busy = false;
   if (st === S) { save(); renderFin(); }
 }
-$('#btn-reenviar').onclick = () => { ResultQueue.kick(); sendResult(S); };
+let retryCooldownTimer = null;
+$('#btn-reenviar').onclick = () => {
+  const button = $('#btn-reenviar');
+  if (button.disabled) return;
+  button.disabled = true;
+  let seconds = 10;
+  const updateLabel = () => { button.innerHTML = `<i class="bi bi-arrow-repeat me-1"></i>Reintentar en ${seconds} s`; };
+  updateLabel();
+  clearInterval(retryCooldownTimer);
+  retryCooldownTimer = setInterval(() => {
+    seconds--;
+    if (seconds <= 0) {
+      clearInterval(retryCooldownTimer);
+      retryCooldownTimer = null;
+      button.disabled = false;
+      button.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>Reintentar envío';
+      return;
+    }
+    updateLabel();
+  }, 1000);
+  ResultQueue.kick();
+  sendResult(S);
+};
 $('#btn-terminar').onclick = () => { clearState(); SS.del('eq_sess'); location.reload(); };
 /* ===== Bloqueos: copiar, pegar, cortar, clic derecho, arrastrar, imprimir, atajos ===== */
 const lockUI = () => !document.body.classList.contains('modo-panel');   // el administrador conserva copiar/pegar
