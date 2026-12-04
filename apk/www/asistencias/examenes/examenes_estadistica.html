@@ -1605,7 +1605,29 @@ async function sendResult(st) {
   if (st.status === 'pend') SEND.busy = false;
   if (st === S) { save(); renderFin(); }
 }
-$('#btn-reenviar').onclick = () => { ResultQueue.kick(); sendResult(S); };
+let retryCooldownTimer = null;
+$('#btn-reenviar').onclick = () => {
+  const button = $('#btn-reenviar');
+  if (button.disabled) return;
+  button.disabled = true;
+  let seconds = 10;
+  const updateLabel = () => { button.innerHTML = `<i class="bi bi-arrow-repeat me-1"></i>Reintentar en ${seconds} s`; };
+  updateLabel();
+  clearInterval(retryCooldownTimer);
+  retryCooldownTimer = setInterval(() => {
+    seconds--;
+    if (seconds <= 0) {
+      clearInterval(retryCooldownTimer);
+      retryCooldownTimer = null;
+      button.disabled = false;
+      button.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>Reintentar envío';
+      return;
+    }
+    updateLabel();
+  }, 1000);
+  ResultQueue.kick();
+  sendResult(S);
+};
 $('#btn-terminar').onclick = () => { clearState(); SS.del('eq_est_sess'); location.reload(); };
 /* ===== Bloqueos: copiar, pegar, cortar, clic derecho, arrastrar, imprimir, atajos ===== */
 const lockUI = () => !document.body.classList.contains('modo-panel');   // el administrador conserva copiar/pegar

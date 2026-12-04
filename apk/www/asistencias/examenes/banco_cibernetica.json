@@ -721,7 +721,7 @@
               "bl": "Recordar"
             },
             {
-              "q": "En un diagrama <b>EPS</b>, la letra <b>E</b> representa…",
+              "q": "¿Qué información corresponde a la etapa de entrada del modelo de entradas, proceso y salidas?",
               "ok": "las entradas: los datos que se necesitan para resolver el problema",
               "bad": [
                 "las estructuras de control",
@@ -773,7 +773,7 @@
           ],
           "B": [
             {
-              "q": "Según el diagrama EPS, ¿cuáles son los elementos de un problema?",
+              "q": "¿Cuáles son las etapas del modelo de entradas, proceso y salidas para describir un problema?",
               "ok": "Entrada, proceso y salida",
               "bad": [
                 "Inicio, desarrollo y cierre",
@@ -783,7 +783,7 @@
               "bl": "Recordar"
             },
             {
-              "q": "En un diagrama <b>EPS</b>, la letra <b>S</b> representa…",
+              "q": "¿Qué información corresponde a la etapa de salida del modelo de entradas, proceso y salidas?",
               "ok": "las salidas: los resultados que se obtienen",
               "bad": [
                 "la sintaxis del lenguaje",
@@ -835,7 +835,7 @@
           ],
           "C": [
             {
-              "q": "En un diagrama <b>EPS</b>, la letra <b>P</b> representa…",
+              "q": "¿Qué ocurre en la etapa de proceso del modelo de entradas, proceso y salidas?",
               "ok": "el proceso: las operaciones que transforman las entradas en salidas",
               "bad": [
                 "el programa ya compilado",
@@ -1031,7 +1031,7 @@
           ],
           "C": [
             {
-              "q": "Una <b>bandera</b> (flag) es una variable que…",
+              "q": "¿Qué valor guarda una variable booleana usada como bandera para indicar si ocurrió un evento?",
               "ok": "indica si ocurrió o no un evento; normalmente toma dos valores (true/false o 1/0)",
               "bad": [
                 "va sumando valores",
