@@ -1853,27 +1853,9 @@ const Student = {
           h("ul", { class: "list-unstyled small mb-2" }, t.members.map(m => h("li", {}, icon("person", "me-1"), h("span", { class: "mono me-1", text: m.cuenta }), m.nombre))),
           t.stars ? h("div", { class: "border-top pt-2" }, project.rubros.map(r => h("div", { class: "rubric-row small" }, h("span", { text: r }), Parts.starsReadonly(t.stars[r] || 0)))) : null,
           t.evidence
-            ? h("div", { class: "border-top pt-2 mt-2" },
-              t.evidence.previewUrl
-                ? h("button", {
-                    class: "btn btn-sm btn-outline-primary", type: "button",
-                    onclick: () => {
-                      const preview = h("iframe", {
-                        class: "w-100 border rounded",
-                        src: t.evidence.previewUrl,
-                        title: `Vista previa de ${t.evidence.archivo || project.nombre}`,
-                        loading: "eager",
-                        style: { height: "70vh", background: "#f8f9fa" }
-                      });
-                      UI.modal({
-                        title: [icon("file-earmark-pdf", "me-2"), t.evidence.archivo || project.nombre],
-                        body: preview,
-                        size: "modal-xl"
-                      });
-                    }
-                  }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Ver evidencia PDF")
-                : h("div", { class: "small" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Vista previa no disponible"),
-              h("div", { class: "small text-body-secondary mt-1", text: `Subida ${Fmt.date(t.evidence.enviado)}` }))
+            ? h("div", { class: "border-top pt-2 mt-2", role: "status" },
+              h("div", { class: "d-flex align-items-center gap-2 text-success small fw-semibold" }, icon("check-circle-fill"), "PDF cargado"),
+              h("div", { class: "small text-body-secondary text-break mt-1" }, icon("file-earmark-pdf", "me-1"), t.evidence.archivo || "Documento PDF"))
             : Student.projectEvidenceForm(project, course, t),
           h("div", { class: "form-text mt-2" }, icon("lock", "me-1"), "Equipo registrado. Solo tu profesor puede modificarlo."),
         );
