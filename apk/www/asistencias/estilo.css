@@ -67,7 +67,7 @@ body {
   box-shadow: 0 6px 20px rgba(0, 0, 0, .25);
   border-bottom: 3px solid transparent;
   border-image: linear-gradient(90deg, var(--cy), var(--acc)) 1;
-  padding-top: calc(38px + env(safe-area-inset-top, 0px)) !important;
+  padding-top: calc(48px + env(safe-area-inset-top, 0px)) !important;
 }
 .app-nav .navbar-brand i { color: var(--cy); }
 .app-nav #btn-admin { background: var(--grad); border: 0; color: #fff; font-weight: 600; }
@@ -349,6 +349,13 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 .ev-card:hover { transform: translateY(-3px); }
 .ev-type { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .ev-points { display: flex; align-items: baseline; color: #166534; background: #dcfce7; border-radius: 12px; padding: .4rem .75rem; }
+.student-upload-progress .progress { position: relative; overflow: hidden; }
+.student-upload-progress.is-uploading .progress::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -35%; width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .7), transparent);
+  animation: student-upload-sweep 1.1s linear infinite; pointer-events: none;
+}
+@keyframes student-upload-sweep { to { transform: translateX(400%); } }
 
 /* ---------- 11. Celular ---------- */
 /* Pase de lista: tarjetas a todo el ancho + barra fija */
@@ -448,6 +455,26 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
 .project-rubric {
   display: flex; align-items: flex-start; min-width: 0; margin: 0; padding: .45rem .65rem;
   border-radius: 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
+}
+.project-team-table { min-width: 780px; }
+
+@media (min-width: 768px) {
+  .table-cch.att-table,
+  .table-cch.project-team-table {
+    font-family: Arial, sans-serif;
+    font-size: 11.1pt;
+  }
+  .table-cch.att-table > :not(caption) > * > *,
+  .table-cch.project-team-table > :not(caption) > * > * { padding: .45rem .6rem; }
+  .table-cch.att-table thead th,
+  .table-cch.project-team-table thead th { font-family: Arial, sans-serif; font-size: 11.1pt; }
+  .table-cch.att-table .small, .table-cch.att-table small,
+  .project-team-table .small, .project-team-table small { font-size: 1em; }
+}
+
+@media (min-width: 992px) {
+  .table-cch.att-table,
+  .table-cch.project-team-table { width: 100%; min-width: 980px; }
 }
 
 @media (max-width: 991.98px) {
@@ -623,6 +650,58 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
   .profile-section .table-wrap { margin-left: -.25rem; margin-right: -.25rem; }
   .exam-host { min-height: 70vh; }
   .exam-frame { min-height: 70vh; }
+}
+
+@media (max-width: 767.98px) {
+  #view-student .student-toolbar { flex-direction: column; align-items: stretch !important; }
+  #view-student .student-toolbar > div:first-child { min-width: 0; }
+  #view-student .student-actions { width: 100%; }
+  #view-student .student-actions #stu-links { flex: 1 1 auto; }
+  #view-student .student-actions #stu-refresh { min-width: 3rem; min-height: 2.75rem; }
+  #view-student #stu-name { font-size: 1.15rem; overflow-wrap: anywhere; }
+  #view-student #stu-groups { display: block; margin-top: .2rem; line-height: 1.35; }
+
+  #view-student #stu-courses { gap: .4rem; margin-bottom: .75rem !important; }
+  #view-student #stu-courses .nav-link { min-height: 2.6rem; padding: .5rem .85rem; font-size: .9rem; }
+  #view-student #stu-tabs {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
+    overflow: visible; flex-wrap: initial; padding: 0; margin-bottom: .75rem !important;
+  }
+  #view-student #stu-tabs .nav-item { min-width: 0; }
+  #view-student #stu-tabs .nav-link {
+    display: flex; align-items: center; justify-content: center; gap: .35rem;
+    width: 100%; min-height: 2.9rem; padding: .5rem .35rem;
+    text-align: center; white-space: normal; font-size: .88rem;
+  }
+
+  #stu-content .overview-card { border-radius: 16px; }
+  #stu-content .overview-header { padding: .85rem 1rem; }
+  #stu-content .overview-card > .card-body { padding: .85rem; }
+  #stu-content .overview-section + .overview-section { margin-top: 1rem; padding-top: 1rem; }
+  #stu-content .overview-title { display: flex; align-items: center; font-size: .8rem; }
+  #stu-content .table-wrap { min-height: 0; border-radius: 12px; }
+  #stu-content .table-cch { font-size: .82rem; }
+  #stu-content .student-team-card { padding: .85rem !important; }
+  #stu-content .student-team-card .chip { white-space: normal; line-height: 1.35; }
+  #stu-content .student-team-card .rubric-row { align-items: flex-start; }
+
+  #stu-content .student-team-form .form-control { min-height: 2.8rem; font-size: 1rem; }
+  #stu-content .student-team-form .d-flex.justify-content-between {
+    display: grid !important; grid-template-columns: 1fr; gap: .4rem;
+  }
+  #stu-content .student-team-form .d-flex.justify-content-between .btn { width: 100%; min-height: 2.75rem; }
+  #stu-content .student-pdf-form .form-control,
+  #stu-content .student-pdf-form .form-select { min-height: 2.8rem; font-size: 1rem; }
+  #stu-content .student-pdf-form textarea.form-control { min-height: 5rem; }
+  #stu-content .student-pdf-form .student-pdf-input { min-height: 3rem; padding: .55rem; font-size: .9rem; }
+  #stu-content .student-file-details { overflow-wrap: anywhere; }
+  #stu-content .student-upload-submit { width: 100%; min-height: 2.9rem; margin-top: .75rem; }
+  #stu-content .student-upload-progress .progress { height: .75rem; }
+  #stu-content .student-evidence-form .card-body { padding: .9rem; }
+  #stu-content .student-evidence-form .card-footer { padding-right: .9rem !important; padding-left: .9rem !important; }
+  #stu-content .student-evidence-form .card-footer .student-upload-submit { margin-top: 0; }
+  #stu-content .ev-card:hover { transform: none; }
+  #stu-content .ev-points { flex-wrap: wrap; }
 }
 
 @media (max-width: 420px) {

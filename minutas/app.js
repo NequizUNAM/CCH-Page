@@ -13,6 +13,9 @@
 (function () {
   'use strict';
 
+  var esAPK = !!(window.Capacitor &&
+    typeof window.Capacitor.isNativePlatform === 'function' &&
+    window.Capacitor.isNativePlatform());
   var R = window.MinutasRender;
   var CLAVE_SESION = 'minutas-session';
   var PROYECTOS_POR_PAGINA = 5;
@@ -2025,6 +2028,7 @@
   /* ---------------------------------------------------------------- */
 
   document.addEventListener('DOMContentLoaded', function () {
+    if (esAPK) document.body.classList.add('apk-app');
     document.addEventListener('error', manejarErrorMiniatura, true);
     $('form-login').addEventListener('submit', iniciarSesion);
     $('cerrar-sesion').addEventListener('click', cerrarSesion);

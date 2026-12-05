@@ -557,6 +557,9 @@ body {
   border-bottom: 0;
   padding: calc(9px + env(safe-area-inset-top, 0px)) 0 9px;
 }
+body.apk-app .encabezado {
+  padding-top: calc(48px + env(safe-area-inset-top, 0px));
+}
 .encabezado .contenedor {
   display: flex;
   align-items: center;
