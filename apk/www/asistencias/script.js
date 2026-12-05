@@ -14,6 +14,7 @@ const CONFIG = {
   API_URL: "",
   VERSION: "7.4",
   REQUEST_TIMEOUT_MS: 45000,
+  UPLOAD_CHUNK_TIMEOUT_MS: 90000,
   SEARCH_DEBOUNCE_MS: 200,
   RISK_THRESHOLD: 6,        // calificación menor a esto = en riesgo
   FALTAS_UMBRAL: 4,         // más de 4 faltas → número de cuenta en rojo pastel
@@ -280,6 +281,10 @@ const Api = {
     // petición (doble clic en Recargar, abrir la misma ficha dos veces…).
     const dedupKey = READ_ACTIONS.has(action) ? `${auth || ""}|${action}|${JSON.stringify(params)}` : null;
     if (dedupKey && Api._pending.has(dedupKey)) return Api._pending.get(dedupKey);
+    if (action === "uploadEvidenceChunk") {
+      // Los bloques no se persisten en la cola offline; su clave estable mantiene la idempotencia.
+      return Api._call(action, params, auth, `${params.uploadId}-${params.chunkIndex}`);
+    }
     if (!READ_ACTIONS.has(action)) return ApiQueue.enqueue(action, params, auth);
     const promise = Api._call(action, params, auth);
     if (dedupKey) {
@@ -295,7 +300,8 @@ const Api = {
       : undefined;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), CONFIG.REQUEST_TIMEOUT_MS);
+    const timeoutMs = action === "uploadEvidenceChunk" ? CONFIG.UPLOAD_CHUNK_TIMEOUT_MS : CONFIG.REQUEST_TIMEOUT_MS;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     let response;
     try {
@@ -1932,41 +1938,62 @@ const Student = {
         body = h("p", { class: "text-body-secondary small mb-0" }, icon("lock", "me-1"), "El registro está cerrado. Si no tienes equipo, habla con tu profesor.");
       }
 
-      return h("div", { class: "col-12 col-lg-6" }, h("div", { class: "mini-card h-100 p-3" }, h("div", {},
+      return h("div", { class: "col-12 col-lg-6" }, h("div", { class: "mini-card student-team-card h-100 p-3" }, h("div", {},
         h("h3", { class: "h6 mb-1", text: project.nombre }),
         h("div", { class: "mb-3" }, project.rubros.map(r => h("span", { class: "chip", text: r }))),
         body)));
     }));
   },
 
-  projectEvidenceForm(project, course, team) {
-    const file = h("input", { class: "form-control form-control-sm", type: "file", accept: ".pdf,application/pdf", required: true });
-    const progress = h("div", { class: "d-none mt-2" },
-      h("div", { class: "progress", role: "progressbar", "aria-label": "Progreso de carga", "aria-valuemin": "0", "aria-valuemax": "100" },
+  createPdfPicker(id) {
+    const file = h("input", { class: "form-control student-pdf-input", type: "file", id, accept: "application/pdf,.pdf", required: true });
+    const details = h("div", { class: "form-text student-file-details", role: "status", text: "Selecciona un archivo PDF desde tu dispositivo." });
+    file.addEventListener("change", () => {
+      const selected = file.files && file.files[0];
+      details.textContent = selected ? `${selected.name} · ${Student.fileSizeText(selected.size)}` : "Selecciona un archivo PDF desde tu dispositivo.";
+    });
+    return { file, details };
+  },
+
+  createUploadProgress() {
+    return h("div", { class: "student-upload-progress d-none mt-3" },
+      h("div", { class: "progress", role: "progressbar", "aria-label": "Progreso de carga", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
         h("div", { class: "progress-bar", style: { width: "0%" } })),
-      h("div", { class: "small text-body-secondary mt-1", text: "Preparando carga…" }));
-    const submit = h("button", { class: "btn btn-sm btn-primary mt-2", type: "submit" }, icon("upload", "me-1"), "Subir evidencia PDF");
+      h("div", { class: "small text-body-secondary mt-2", role: "status", "aria-live": "polite", text: "Listo para iniciar." }));
+  },
+
+  fileSizeText(bytes) {
+    return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  },
+
+  projectEvidenceForm(project, course, team) {
+    const picker = Student.createPdfPicker(`project-pdf-${project.id}`);
+    const { file, details } = picker;
+    const progress = Student.createUploadProgress();
+    const submit = h("button", { class: "btn btn-primary student-upload-submit", type: "submit" }, icon("upload", "me-1"), "Subir evidencia PDF");
     return h("form", {
-      class: "border-top pt-2 mt-2",
+      class: "student-pdf-form border-top pt-3 mt-3",
       onsubmit: async event => {
         event.preventDefault();
         const selected = file.files[0];
         if (!selected) return;
         progress.classList.remove("d-none");
-        Student.paintUploadProgress(progress, 0, selected.size);
+        Student.paintUploadProgress(progress, 0, selected.size, "Preparando la carga segura…");
         try {
           await UI.busy(submit, () => Student.uploadEvidencePdf(selected, {
             purpose: "project", idCurso: course.idCurso, projectId: project.id, teamId: team.id
-          }, bytes => Student.paintUploadProgress(progress, bytes, selected.size)));
+          }, (bytes, status, uploading) => Student.paintUploadProgress(progress, bytes, selected.size, status, uploading)));
           UI.toast("success", "Evidencia del proyecto enviada al equipo.");
           Student.load();
         } catch (error) {
+          Student.paintUploadProgress(progress, Number(progress.dataset.sent) || 0, selected.size, `Carga interrumpida. ${error.message}`);
           if (error.code !== "AUTH") UI.toast("danger", error.message);
         }
       }
     },
-      h("label", { class: "form-label small fw-semibold mb-1" }, "Evidencia del equipo (PDF, máximo 100 MB)"),
+      h("label", { class: "form-label small fw-semibold mb-2", for: file.id }, `Evidencia del equipo (PDF, máximo ${Student.data.maxFileMb || 100} MB)`),
       file,
+      details,
       h("div", { class: "form-text" }, "Una sola carga por equipo y proyecto. Si el profesor la elimina, podrán subir otra."),
       progress, submit);
   },
@@ -1986,6 +2013,7 @@ const Student = {
     const submit = h("button", { class: "btn btn-primary btn-sm", type: "submit" }, icon("check2", "me-1"), "Registrar equipo");
 
     const form = h("form", {
+      class: "student-team-form",
       onsubmit: async e => {
         e.preventDefault();
         const cuentas = Array.from(list.querySelectorAll("input")).map(i => i.value.replace(/\D/g, "")).filter(Boolean);
@@ -2021,31 +2049,32 @@ const Student = {
     const type = h("select", { class: "form-select", id: "ev-type" }, data.evidenceTypes.filter(t => !/proyecto/i.test(t)).map(t => h("option", { value: t, text: t })));
     const title = h("input", { class: "form-control", id: "ev-title", required: true, maxlength: "120", placeholder: "Ej. Feria de Matemáticas, torneo, taller…" });
     const desc = h("textarea", { class: "form-control", id: "ev-desc", rows: "2", maxlength: "1000", placeholder: "¿Qué hiciste? (opcional)" });
-    const file = h("input", { class: "form-control", type: "file", id: "ev-file", accept: ".pdf,application/pdf", required: true });
-    const progress = h("div", { class: "d-none mt-2" },
-      h("div", { class: "progress", role: "progressbar", "aria-label": "Progreso de carga", "aria-valuemin": "0", "aria-valuemax": "100" },
-        h("div", { class: "progress-bar", style: { width: "0%" } })),
-      h("div", { class: "small text-body-secondary mt-1", text: "Preparando carga…" }));
-    const submit = h("button", { class: "btn btn-primary px-4", type: "submit" }, icon("send", "me-1"), "Enviar");
+    const picker = Student.createPdfPicker("ev-file");
+    const { file, details } = picker;
+    const progress = Student.createUploadProgress();
+    const submit = h("button", { class: "btn btn-primary student-upload-submit", type: "submit" }, icon("send", "me-1"), "Enviar evidencia");
 
     const form = h("form", {
-      class: "card card-soft ev-form mb-4",
+      class: "card card-soft ev-form student-pdf-form student-evidence-form mb-4",
       onsubmit: async e => {
         e.preventDefault();
         if (!data.courses.length) return UI.toast("warning", "No tienes grupos activos.");
+        const selected = file.files[0];
         try {
           await UI.busy(submit, async () => {
-            if (!file.files[0]) throw new Error("Adjunta el PDF de la actividad.");
-            Student.paintUploadProgress(progress, 0, file.files[0].size);
-            await Student.uploadEvidencePdf(file.files[0], {
+            if (!selected) throw new Error("Adjunta el PDF de la actividad.");
+            progress.classList.remove("d-none");
+            Student.paintUploadProgress(progress, 0, selected.size, "Preparando la carga segura…");
+            await Student.uploadEvidencePdf(selected, {
               purpose: "extracurricular", idCurso: courseSelect.value, tipo: type.value,
               titulo: title.value, descripcion: desc.value
-            }, bytes => Student.paintUploadProgress(progress, bytes, file.files[0].size));
+            }, (bytes, status, uploading) => Student.paintUploadProgress(progress, bytes, selected.size, status, uploading));
             UI.toast("success", "PDF enviado. Tu profesor lo revisará.");
           });
           form.reset();
           Student.load();
         } catch (error) {
+          if (selected) Student.paintUploadProgress(progress, Number(progress.dataset.sent) || 0, selected.size, `Carga interrumpida. ${error.message}`);
           if (error.code !== "AUTH") UI.toast("danger", error.message);
         }
       }
@@ -2057,7 +2086,7 @@ const Student = {
           h("div", { class: "col-md-6" }, h("label", { class: "form-label small fw-semibold", for: "ev-type", text: "Tipo" }), type),
           h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold", for: "ev-title", text: "Actividad" }), title),
           h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold", for: "ev-desc", text: "Descripción" }), desc),
-          h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold", for: "ev-file" }, icon("file-earmark-pdf", "me-1"), `Evidencia PDF (máximo ${data.maxFileMb} MB)`), file),
+          h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold mb-2", for: file.id }, icon("file-earmark-pdf", "me-1"), `Evidencia PDF (máximo ${data.maxFileMb} MB)`), file, details),
           h("div", { class: "col-12" }, h("div", { class: "form-text" }, "Solo PDF y una evidencia por alumno, grupo y actividad. El profesor puede eliminarla para permitir una nueva carga."), progress))),
       h("div", { class: "card-footer bg-transparent border-0 text-end pt-0 pb-3 px-3" }, submit));
 
@@ -2081,11 +2110,16 @@ const Student = {
     return h("div", {}, form, h("h2", { class: "h6 text-uppercase text-body-secondary mb-3", text: "Mis actividades" }), list);
   },
 
-  paintUploadProgress(progress, sent, total) {
+  paintUploadProgress(progress, sent, total, status = "", uploading = false) {
     const percent = total > 0 ? Math.min(100, Math.round(sent / total * 100)) : 0;
+    progress.classList.toggle("is-uploading", uploading);
+    progress.setAttribute("aria-busy", String(uploading));
     progress.querySelector(".progress-bar").style.width = `${percent}%`;
     progress.querySelector(".progress").setAttribute("aria-valuenow", String(percent));
-    progress.lastElementChild.textContent = `Subiendo PDF: ${percent}%`;
+    progress.dataset.sent = String(sent);
+    const summary = `${percent}% · ${Student.fileSizeText(sent)} de ${Student.fileSizeText(total)}`;
+    progress.querySelector(".progress").setAttribute("aria-valuetext", summary);
+    progress.lastElementChild.textContent = status ? `${status} · ${summary}` : `Subiendo PDF · ${summary}`;
   },
 
   async uploadEvidencePdf(file, metadata, onProgress) {
@@ -2093,26 +2127,40 @@ const Student = {
     if (!/\.pdf$/i.test(file.name)) throw new Error("Selecciona un archivo PDF.");
     if (file.size <= 0 || file.size > maxBytes) throw new Error(`El PDF debe pesar entre 1 byte y ${Math.round(maxBytes / 1024 / 1024)} MB.`);
 
+    onProgress(0, "Iniciando carga segura…", true);
     const started = await Api.call("beginEvidenceUpload", Object.assign({}, metadata, {
       name: file.name, size: file.size
     }), "student");
+    onProgress(0, "Carga segura iniciada.", false);
     let uploaded = 0;
     try {
+      if (!started.uploadId || !Number.isSafeInteger(started.chunkSize) || started.chunkSize <= 0) {
+        throw new Error("El servidor devolvió datos de carga inválidos. Actualiza la página e inténtalo de nuevo.");
+      }
+      const totalChunks = Math.ceil(file.size / started.chunkSize);
       for (let offset = 0, index = 0; offset < file.size; offset += started.chunkSize, index++) {
         const blob = file.slice(offset, Math.min(offset + started.chunkSize, file.size));
+        onProgress(uploaded, `Preparando bloque ${index + 1} de ${totalChunks}…`, false);
         const data = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result).split(",")[1]);
           reader.onerror = () => reject(new Error("No se pudo leer un bloque del PDF."));
+          reader.onabort = () => reject(new Error("Se interrumpió la lectura del PDF."));
           reader.readAsDataURL(blob);
         });
-        const result = await Api.call("uploadEvidenceChunk", { uploadId: started.uploadId, chunkIndex: index, data }, "student");
+        onProgress(uploaded, `Enviando bloque ${index + 1} de ${totalChunks}…`, true);
+        let result;
+        try {
+          result = await Api.call("uploadEvidenceChunk", { uploadId: started.uploadId, chunkIndex: index, data }, "student");
+        } finally {
+          onProgress(uploaded, `Confirmando bloque ${index + 1} de ${totalChunks}…`, false);
+        }
         if (result.complete) {
-          onProgress(file.size);
+          onProgress(file.size, "PDF enviado y verificado.", false);
           return result;
         }
         uploaded += blob.size;
-        onProgress(uploaded);
+        onProgress(uploaded, `Bloque ${index + 1} de ${totalChunks} confirmado.`, false);
         if (uploaded === file.size) throw new Error("La carga no se finalizó correctamente.");
       }
     } catch (error) {
@@ -3606,7 +3654,7 @@ const Admin = {
   /** Vista en tabla: una fila por equipo; «Editar» abre la tarjeta en un modal. */
   teamsTable(project) {
     const max = 5 * project.rubros.length;
-    return h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch mb-0" },
+    return h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch project-team-table mb-0" },
       h("thead", {}, h("tr", {},
         h("th", { text: "#" }), h("th", { class: "text-start", text: "Equipo" }), h("th", { class: "text-start", text: "Integrantes" }),
         h("th", { class: "text-start", text: "Entrega" }),
