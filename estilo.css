@@ -647,3 +647,7 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
   .roll-counter { max-width: 48%; }
   .roll-savebar .btn { min-height: 2.8rem; padding: .35rem .55rem; }
 }
+
+container-style{
+   max-width: 90%;
+}
