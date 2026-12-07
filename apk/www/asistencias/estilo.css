@@ -50,6 +50,11 @@ body {
   font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
   min-height: 100vh;
 }
+.container-style {
+  max-width: 90%;
+  margin-left: auto;
+  margin-right: auto;
+}
 .mono { font-family: 'Courier New', ui-monospace, monospace; }
 .min-w-0 { min-width: 0; }
 :focus-visible { outline: 3px solid rgba(124, 58, 237, .45); outline-offset: 2px; }
