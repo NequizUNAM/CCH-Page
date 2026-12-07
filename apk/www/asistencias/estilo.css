@@ -920,6 +920,30 @@ body.apk-app .apk-matrix-account {
   font-size: .7rem;
   line-height: 1.15;
 }
+body.apk-app .apk-mobile-capture-list { display: none; }
+body.apk-app .apk-grade-modal-fields { display: grid; gap: .75rem; }
+body.apk-app .apk-grade-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--bs-body-bg);
+}
+body.apk-app .apk-grade-field-label {
+  display: grid;
+  min-width: 0;
+  gap: .3rem;
+  margin: 0;
+}
+body.apk-app .apk-grade-field-label .grade-input {
+  min-height: 48px;
+  text-align: center;
+  font-size: 1.1rem;
+}
+body.apk-app .apk-grade-field > .bonus-tag { flex: 0 0 auto; }
 body.apk-app .apk-project-card,
 body.apk-app .apk-project-card .card-body,
 body.apk-app .apk-project-team-grid,
@@ -1017,6 +1041,54 @@ body.apk-app .apk-roll-student-actions {
   flex: 0 0 auto;
   gap: 4px;
 }
+@media (max-width: 767.98px) {
+  body.apk-app .apk-att-toolbar .apk-button-label,
+  body.apk-app .apk-triage-row .apk-button-label,
+  body.apk-app #modal-generic-footer .apk-button-label {
+    display: none;
+  }
+  body.apk-app .apk-att-toolbar .apk-mobile-icon-button {
+    min-width: 46px;
+    padding: .35rem;
+  }
+  body.apk-app .apk-att-toolbar .apk-mobile-icon-button > .bi { margin-right: 0 !important; }
+  body.apk-app #modal-generic-footer .apk-mobile-icon-button {
+    display: inline-flex;
+    min-width: 46px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+  body.apk-app .apk-mobile-capture-list.is-active {
+    display: grid;
+    gap: .55rem;
+    width: 100%;
+  }
+  body.apk-app .apk-att-table-wrap.apk-mobile-capture-active { display: none; }
+  body.apk-app .apk-capture-student-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: .65rem;
+    min-width: 0;
+    padding: .7rem;
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    background: var(--bs-body-bg);
+  }
+  body.apk-app .apk-capture-student-info {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  body.apk-app .apk-mobile-capture-open {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+}
 body.apk-app .roll-icon-btn,
 body.apk-app .roll-mark-button {
   display: inline-flex;
@@ -1098,4 +1170,19 @@ body.apk-app .modal-body {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 575.98px) {
+  body.apk-app .modal-dialog.modal-fullscreen-sm-down {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    margin: 0 !important;
+  }
+  body.apk-app .modal-dialog.modal-fullscreen-sm-down .modal-content {
+    height: 100%;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  body.apk-app .modal-dialog.modal-fullscreen-sm-down .modal-body { max-height: none; }
 }
