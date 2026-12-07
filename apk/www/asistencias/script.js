@@ -2577,6 +2577,7 @@ const Admin = {
       if (comp) linkedComponents.add(comp.id);
     });
     const standaloneComponents = g.components.filter(c => !linkedComponents.has(c.id));
+    const gradeComponents = g.components.filter(isGradeInputComponent);
 
     // Parciales para el filtro «Sin calificar parcial» (si no hay, cualquier manual).
     const parciales = g.components.filter(c => (isGradeInputComponent(c) || c.tipo === "examen") && /parcial/i.test(c.nombre));
@@ -2594,46 +2595,107 @@ const Admin = {
     const tableHead = h("thead");
     const table = h("table", { class: "table table-bordered table-hover table-cch att-table apk-matrix-table" }, tableHead, tbody);
     const saveBtn = Admin.captureMode
-      ? h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Admin.saveCapture(saveBtn) })
+      ? h("button", {
+        class: "btn btn-sm btn-primary apk-mobile-icon-button",
+        type: "button",
+        title: "Guardar calificaciones pendientes",
+        "aria-label": "Guardar calificaciones pendientes",
+        onclick: () => Admin.saveCapture(saveBtn)
+      })
       : null;
+    let mobileModalSave = null;
     const refreshCapture = () => {
-      if (!saveBtn) return;
-      saveBtn.replaceChildren(icon("save", "me-1"), `Guardar (${Admin.dirty.size})`);
-      saveBtn.disabled = !Admin.dirty.size;
+      if (saveBtn) {
+        saveBtn.replaceChildren(icon("save", "me-1"), h("span", { class: "apk-button-label", text: `Guardar (${Admin.dirty.size})` }));
+        saveBtn.disabled = !Admin.dirty.size;
+      }
+      if (mobileModalSave) mobileModalSave.disabled = !Admin.dirty.size;
     };
     const moveFocus = (input, delta) => {
-      const all = Array.from(tbody.querySelectorAll(`input[data-comp="${input.dataset.comp}"]`));
+      const modalFields = input.closest(".apk-grade-modal-fields");
+      const scope = modalFields || tbody;
+      const all = Array.from(scope.querySelectorAll("input.grade-input"))
+        .filter(candidate => modalFields || candidate.dataset.comp === input.dataset.comp);
       const next = all[all.indexOf(input) + delta];
       if (next) { next.focus(); next.select(); }
+    };
+    const makeGradeInput = (s, comp) => {
+      const item = s.items[comp.id] || {};
+      const key = `${s.cuenta}|${comp.id}`;
+      const original = item.base === null || item.base === undefined ? "" : String(item.base);
+      const value = Admin.dirty.has(key) ? Admin.dirty.get(key) : original;
+      const input = h("input", {
+        class: `form-control grade-input ${Admin.dirty.has(key) ? "dirty" : ""}`,
+        inputmode: "decimal",
+        value,
+        "aria-label": `${comp.nombre} de ${s.nombre || s.cuenta}`,
+        dataset: { comp: comp.id, cuenta: s.cuenta }
+      });
+      input.addEventListener("input", () => {
+        const raw = input.value.trim().replace(",", ".");
+        const n = Number(raw);
+        const invalid = raw !== "" && (!isFinite(n) || n < 0 || (!isParticipationComponent(comp) && n > comp.maximo));
+        input.classList.toggle("is-invalid", invalid);
+        input.title = invalid ? (isParticipationComponent(comp) ? "Debe ser un valor igual o mayor que 0." : `Debe estar entre 0 y ${comp.maximo}`) : "";
+        if (raw === original) Admin.dirty.delete(key); else Admin.dirty.set(key, raw);
+        input.classList.toggle("dirty", Admin.dirty.has(key));
+        refreshCapture();
+      });
+      input.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); moveFocus(input, 1); }
+        if (e.key === "ArrowUp") { e.preventDefault(); moveFocus(input, -1); }
+      });
+      input.addEventListener("focus", () => input.select());
+      return input;
+    };
+    const openMobileCapture = s => {
+      const fields = h("div", { class: "apk-grade-modal-fields" }, gradeComponents.map(comp => {
+        const item = s.items[comp.id] || {};
+        const scale = isParticipationComponent(comp) ? "0 o más" : `0 a ${comp.maximo}`;
+        return h("div", { class: "apk-grade-field" },
+          h("label", { class: "apk-grade-field-label" },
+            h("span", { class: "fw-semibold", text: comp.nombre }),
+            h("span", { class: "small text-body-secondary", text: `Escala: ${scale}` }),
+            makeGradeInput(s, comp)),
+          Parts.bonusTag(item, comp));
+      }));
+      const closeButton = h("button", {
+        class: "btn btn-secondary apk-mobile-icon-button",
+        type: "button",
+        title: "Cerrar captura",
+        "aria-label": "Cerrar captura",
+        "data-bs-dismiss": "modal"
+      }, icon("x-lg"), h("span", { class: "apk-button-label", text: "Cerrar" }));
+      const saveButton = h("button", {
+        class: "btn btn-primary apk-mobile-icon-button",
+        type: "button",
+        title: "Guardar calificaciones pendientes",
+        "aria-label": "Guardar calificaciones pendientes",
+        disabled: !Admin.dirty.size
+      }, icon("save"), h("span", { class: "apk-button-label", text: "Guardar" }));
+      mobileModalSave = saveButton;
+      UI.modal({
+        title: [icon("pencil-square", "me-2"), s.nombre ? `${s.nombre} · ${s.cuenta}` : s.cuenta],
+        body: h("div", {},
+          h("p", { class: "small text-body-secondary mb-3", text: "Los cambios quedan pendientes hasta guardarlos. El botón Guardar envía todos los cambios pendientes del grupo." }),
+          fields),
+        footer: [closeButton, saveButton],
+        size: "modal-fullscreen-sm-down"
+      });
+      const modalElement = $("modal-generic");
+      modalElement.addEventListener("hidden.bs.modal", () => {
+        if (mobileModalSave === saveButton) mobileModalSave = null;
+      }, { once: true });
+      saveButton.addEventListener("click", () => Admin.saveCapture(saveButton, { closeModal: true }));
+      if (!gradeComponents.length) {
+        fields.replaceChildren(h("div", { class: "alert alert-info mb-0", text: "Este grupo no tiene componentes de calificación capturables." }));
+      }
+      refreshCapture();
     };
     const gradeCell = (s, comp) => {
       const item = s.items[comp.id] || {};
       if (Admin.captureMode && isGradeInputComponent(comp)) {
-        const key = `${s.cuenta}|${comp.id}`;
-        const original = item.base === null || item.base === undefined ? "" : String(item.base);
-        const value = Admin.dirty.has(key) ? Admin.dirty.get(key) : original;
-        const input = h("input", {
-          class: `form-control grade-input ${Admin.dirty.has(key) ? "dirty" : ""}`,
-          inputmode: "decimal",
-          value,
-          "aria-label": `${comp.nombre} de ${s.nombre || s.cuenta}`,
-          dataset: { comp: comp.id }
-        });
-        input.addEventListener("input", () => {
-          const raw = input.value.trim().replace(",", ".");
-          const n = Number(raw);
-          const invalid = raw !== "" && (!isFinite(n) || n < 0 || (!isParticipationComponent(comp) && n > comp.maximo));
-          input.classList.toggle("is-invalid", invalid);
-          input.title = invalid ? (isParticipationComponent(comp) ? "Debe ser un valor igual o mayor que 0." : `Debe estar entre 0 y ${comp.maximo}`) : "";
-          if (raw === original) Admin.dirty.delete(key); else Admin.dirty.set(key, raw);
-          input.classList.toggle("dirty", Admin.dirty.has(key));
-          refreshCapture();
-        });
-        input.addEventListener("keydown", e => {
-          if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); moveFocus(input, 1); }
-          if (e.key === "ArrowUp") { e.preventDefault(); moveFocus(input, -1); }
-        });
-        input.addEventListener("focus", () => input.select());
+        const input = makeGradeInput(s, comp);
         return h("td", {}, h("div", { class: "d-flex align-items-center justify-content-center gap-1" }, input, Parts.bonusTag(item, comp)));
       }
       if (isGradeInputComponent(comp)) {
@@ -2643,6 +2705,7 @@ const Admin = {
       }
       return h("td", { class: "computed" }, Parts.gradeWithBonus(item, comp));
     };
+    const mobileCaptureList = h("div", { class: `apk-mobile-capture-list ${Admin.captureMode ? "is-active" : ""}` });
     const matrixStudentCell = s => {
       const cell = Admin.nameCell(s);
       cell.classList.remove("sticky-name");
@@ -2652,9 +2715,9 @@ const Admin = {
     };
     const draw = (q = Admin._attQuery || "") => {
       Admin._attQuery = q;
-      const rows = g.students
+      const filteredStudents = g.students
         .filter(s => (!q || s.cuenta.includes(q) || Fmt.normalize(s.nombre).includes(q)) && matchFilter(s))
-        .map(s => {
+      const rows = filteredStudents.map(s => {
           const studentCell = matrixStudentCell(s);
           if (view === "grades") {
             return h("tr", {}, studentCell,
@@ -2681,6 +2744,26 @@ const Admin = {
         });
       const colspan = view === "grades" ? 4 + g.components.length : 5 + dateCols.length + otherCols.length + standaloneComponents.length;
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
+      mobileCaptureList.replaceChildren(...(filteredStudents.length
+        ? filteredStudents.map(s => {
+          const dirtyCount = gradeComponents.filter(comp => Admin.dirty.has(`${s.cuenta}|${comp.id}`)).length;
+          const pending = dirtyCount ? `${dirtyCount} pendiente(s) · ` : "";
+          const openButton = h("button", {
+            class: "btn btn-primary apk-mobile-capture-open",
+            type: "button",
+            title: `Capturar calificaciones de ${s.nombre || s.cuenta}`,
+            "aria-label": `Capturar calificaciones de ${s.nombre || s.cuenta}`,
+            disabled: !gradeComponents.length,
+            onclick: () => openMobileCapture(s)
+          }, icon("pencil-square"));
+          return h("article", { class: "apk-capture-student-card" },
+            h("div", { class: "apk-capture-student-info" },
+              h("div", { class: "fw-semibold", text: s.nombre || "(sin nombre)" }),
+              h("div", { class: "small text-body-secondary mono", text: s.cuenta }),
+              h("div", { class: "small text-body-secondary", text: `${pending}${gradeComponents.length} rubro(s) · Final ${Fmt.grade(s.final)}` })),
+            openButton);
+        })
+        : [h("div", { class: "text-body-secondary py-4 text-center", text: "Sin coincidencias." })]));
     };
 
     const th = (text, visible, cls = "", title = null) => h("th", { class: `${cls} ${visible === false ? "col-hidden" : ""}`, title: title || (visible === false ? "Oculto para alumnos" : null), text });
@@ -2704,48 +2787,52 @@ const Admin = {
       sinNota: parciales.length ? g.students.filter(sinNota).length : 0
     };
     const chipDefs = [
-      { key: "all", label: "Todos" },
-      { key: "risk", label: "En riesgo" },
-      { key: "faltas", label: "+4 faltas" },
-      { key: "sinNota", label: "Sin calificar parcial", disabled: !parciales.length, hint: parciales.length ? null : "No hay parciales definidos en Ponderaciones" }
+      { key: "all", label: "Todos", icon: "people" },
+      { key: "risk", label: "En riesgo", icon: "exclamation-triangle" },
+      { key: "faltas", label: "+4 faltas", icon: "calendar-x" },
+      { key: "sinNota", label: "Sin calificar parcial", icon: "journal-x", disabled: !parciales.length, hint: parciales.length ? null : "No hay parciales definidos en Ponderaciones" }
     ];
     const chips = chipDefs.map(d => h("button", {
       type: "button", class: `btn btn-sm triage-chip ${Admin._attFilter === d.key || (!Admin._attFilter && d.key === "all") ? "active" : ""}`,
-      disabled: d.disabled || undefined, title: d.hint || null,
+      disabled: d.disabled || undefined, title: d.hint || d.label,
+      "aria-label": d.label,
       "aria-pressed": String(Admin._attFilter === d.key || (!Admin._attFilter && d.key === "all")),
       onclick: e => {
         Admin._attFilter = d.key;
         chips.forEach(c => { c.classList.toggle("active", c === e.currentTarget); c.setAttribute("aria-pressed", String(c === e.currentTarget)); });
         draw();
       }
-    }, d.label, " ", h("span", { class: "badge text-bg-light border", text: counts[d.key] })));
+    }, icon(d.icon), h("span", { class: "apk-button-label", text: d.label }), h("span", { class: "badge text-bg-light border", text: counts[d.key] })));
     const viewButton = (id, iconName, label, title) => h("button", {
-      class: `btn btn-sm ${view === id ? "btn-dark" : "btn-outline-secondary"}`,
+      class: `btn btn-sm apk-mobile-icon-button ${view === id ? "btn-dark" : "btn-outline-secondary"}`,
       type: "button",
       title,
       "aria-label": title,
       "aria-pressed": String(view === id),
       onclick: () => { Prefs.set("attView", id); Admin.renderTab(); }
-    }, icon(iconName, "me-1"), label);
+    }, icon(iconName, "me-1"), h("span", { class: "apk-button-label", text: label }));
     const captureButton = h("button", {
-      class: `btn btn-sm ${Admin.captureMode ? "btn-warning" : "btn-outline-primary"}`,
+      class: `btn btn-sm apk-mobile-icon-button ${Admin.captureMode ? "btn-warning" : "btn-outline-primary"}`,
       type: "button",
+      title: Admin.captureMode ? "Terminar captura de calificaciones" : "Capturar calificaciones",
+      "aria-label": Admin.captureMode ? "Terminar captura de calificaciones" : "Capturar calificaciones",
       "aria-pressed": String(Admin.captureMode),
       onclick: async () => {
         if (Admin.captureMode && !(await Admin.leaveCapture())) return;
         Admin.captureMode = !Admin.captureMode;
         Admin.renderTab();
       }
-    }, icon(Admin.captureMode ? "check2" : "pencil-square", "me-1"), Admin.captureMode ? "Terminar captura" : "Capturar calificaciones");
+    }, icon(Admin.captureMode ? "check2" : "pencil-square", "me-1"), h("span", { class: "apk-button-label", text: Admin.captureMode ? "Terminar captura" : "Capturar calificaciones" }));
     const exportButton = h("button", {
-      class: "btn btn-sm btn-outline-secondary",
+      class: "btn btn-sm btn-outline-secondary apk-mobile-icon-button",
       type: "button",
       title: "Abrir el modal de exportación e importación",
+      "aria-label": "Exportar o importar calificaciones",
       onclick: () => {
         if (Admin.dirty.size) return UI.toast("warning", "Guarda las calificaciones pendientes antes de exportar o importar.");
         Admin.exportModal();
       }
-    }, icon("box-arrow-up", "me-1"), "Exportar");
+    }, icon("box-arrow-up", "me-1"), h("span", { class: "apk-button-label", text: "Exportar" }));
     refreshCapture();
 
     const viewButtons = h("div", { class: "apk-att-view-control" },
@@ -2754,13 +2841,15 @@ const Admin = {
         viewButton("all", "1-circle", "Todo", "Mostrar asistencia y calificaciones"),
         viewButton("grades", "2-circle", "Ponderaciones", "Mostrar solo los campos de calificación")));
     const addStudentButton = h("button", {
-      class: "btn btn-sm btn-outline-primary", type: "button", title: "Agregar un alumno al grupo",
+      class: "btn btn-sm btn-outline-primary apk-mobile-icon-button", type: "button", title: "Agregar un alumno al grupo",
+      "aria-label": "Agregar un alumno al grupo",
       onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.addStudentModal(); } }
-    }, icon("person-plus", "me-1"), "Nuevo alumno");
+    }, icon("person-plus", "me-1"), h("span", { class: "apk-button-label", text: "Nuevo alumno" }));
     const columnsButton = h("button", {
-      class: "btn btn-sm btn-outline-dark", type: "button", title: "Visibilidad y enlaces de columnas del reporte",
+      class: "btn btn-sm btn-outline-dark apk-mobile-icon-button", type: "button", title: "Visibilidad y enlaces de columnas del reporte",
+      "aria-label": "Visibilidad y enlaces de columnas del reporte",
       onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.columnsModal(); } }
-    }, icon("layout-three-columns", "me-1"), "Columnas");
+    }, icon("layout-three-columns", "me-1"), h("span", { class: "apk-button-label", text: "Columnas" }));
     $("adm-toolbar").replaceChildren(h("div", { class: "apk-att-toolbar" },
       h("div", { class: "apk-att-control-row" },
         Admin.searchBox("Buscar cuenta o nombre…", draw, Admin._attQuery || ""),
@@ -2783,7 +2872,10 @@ const Admin = {
         otherCols.map(x => linkTh(x.o.label, x.o.visible)),
         standaloneComponents.map(componentTh)));
     draw();
-    content.replaceChildren(h("div", { class: "table-wrap apk-att-table-wrap" }, table));
+    content.replaceChildren(
+      h("div", { class: `table-wrap apk-att-table-wrap ${Admin.captureMode ? "apk-mobile-capture-active" : ""}` }, table),
+      mobileCaptureList
+    );
   },
 
   exportModal() {
@@ -3388,11 +3480,14 @@ const Admin = {
     });
   },
 
-  async saveCapture(button) {
-    const invalid = document.querySelectorAll("#adm-content .grade-input.is-invalid");
+  async saveCapture(button, { closeModal = false } = {}) {
+    const invalid = Array.from(document.querySelectorAll("#adm-content .grade-input.is-invalid, #modal-generic-body .grade-input.is-invalid"));
     if (invalid.length) {
-      invalid[0].focus();
-      return UI.toast("warning", `Hay ${invalid.length} valor(es) fuera de escala (en rojo). Corrígelos antes de guardar.`);
+      const visibleInvalid = invalid.find(input => input.getClientRects().length) || invalid[0];
+      visibleInvalid.focus();
+      visibleInvalid.scrollIntoView({ block: "center" });
+      const invalidFields = new Set(invalid.map(input => `${input.dataset.cuenta}|${input.dataset.comp}`));
+      return UI.toast("warning", `Hay ${invalidFields.size} valor(es) fuera de escala (en rojo). Corrígelos antes de guardar.`);
     }
     const entries = Array.from(Admin.dirty.entries()).map(([key, valor]) => {
       const [cuenta, componentId] = key.split("|");
@@ -3401,6 +3496,7 @@ const Admin = {
     try {
       const r = await UI.busy(button, () => Api.call("saveGrades", { idCurso: Admin.group.group.id, entries }, "admin"));
       UI.toast(r.errors.length ? "warning" : "success", r.message + (r.errors.length ? "\n" + r.errors.slice(0, 6).join("\n") : ""));
+      if (closeModal) bootstrap.Modal.getOrCreateInstance($("modal-generic")).hide();
       Admin.dirty = new Map();
       Admin.loadGroup();
     } catch (error) {
