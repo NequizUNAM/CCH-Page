@@ -1625,7 +1625,47 @@ function buildP2Unit3(tipo, seed) {
   { const vals = [R(3, 9), R(4, 10), R(2, 8), R(6, 12)], threshold = R(4, 6), acum = vals.filter(v => v > threshold).reduce((s, v) => s + v, 0);
     push(openQ('alg', `Recorre el vector visualizado y acumula únicamente los valores mayores que ${threshold}. ¿Qué valor imprime <span class="mono">total</span>?<div class="my-2 fc-wrap">${p2VectorSVG(vals, threshold)}</div>`, String(acum), intRule, 'num', 'Analizar')).hlp = 'pseudo'; }
   push(mcQ('alg', `Con llaves = 2 y alarmaActiva = Verdadero, ¿qué bloque ejecuta la agrupación?<div class="my-2">${scratchNestedSVG()}</div>`, 'Acceso denegado.', ['Puerta abierta.', 'Ninguna acción.', 'Se abre y se activa la alarma.'], rnd, 'Analizar'));
-  push(mcQ('alg', '¿Qué estructura completa el algoritmo que pide N y calcula su tabla del 1 al 10 solo si N > 0?', 'Si (N > 0) Entonces + Para i ← 1 hasta 10 + SiNo + mensaje.', ['Un Mientras infinito sin condición.', 'Solo un Para sin validar N.', 'Una decisión que imprime todos los resultados sin ciclo.'], rnd, 'Crear'));
+  {
+    const code = `Inicio
+    Leer cateto_opuesto, cateto_adyacente
+
+    // 1. Cálculo del lado más largo
+    hipotenusa <- RaizCuadrada((cateto_opuesto ^ 2) + (cateto_adyacente ^ 2))
+
+    // 2. Cálculo de una propiedad bidimensional
+    area <- (cateto_opuesto * cateto_adyacente) / 2
+
+    // 3. Cálculo de la propiedad de contorno
+    perimetro <- 0
+    Para i <- 1 Hasta 3 Hacer
+        Si i == 1 Entonces
+            perimetro <- perimetro + cateto_opuesto
+        Sino
+            Si i == 2 Entonces
+                perimetro <- perimetro + cateto_adyacente
+            Sino
+                perimetro <- perimetro + hipotenusa
+            FinSi
+        FinSi
+    FinPara
+
+    // 4. Cálculo de la propiedad angular
+    angulo <- ArcoTangente(cateto_opuesto / cateto_adyacente)
+
+    Escribir "Area: ", area
+    Escribir "Perimetro: ", perimetro
+    Escribir "Angulo: ", angulo
+Fin`;
+    push(mcQ('alg',
+      `Un estudiante está desarrollando un programa para resolver problemas de triángulos rectángulos. Observa el siguiente pseudocódigo y determina: ¿Cuál es la función principal de este algoritmo?<div class="my-2">${jcode(code)}</div>`,
+      'Calcula la hipotenusa usando el Teorema de Pitágoras, el área multiplicando los catetos y dividiendo entre dos, el perímetro sumando sus tres lados mediante un bucle, y uno de los ángulos usando la función Arcotangente.',
+      [
+        'Calcula el perímetro usando el Teorema de Pitágoras, el área sumando los tres lados mediante un bucle, y el ángulo usando la función Arcotangente invirtiendo los catetos.',
+        'Calcula la hipotenusa sumando los catetos en un bucle de 3 pasos, el área dividiendo la hipotenusa entre dos, y el ángulo multiplicando los catetos opuesto y adyacente.',
+        'Calcula la hipotenusa elevando al cuadrado los catetos, el área multiplicando los catetos sin dividir entre dos, y el perímetro sumando los tres lados usando condicionales.'
+      ],
+      rnd, 'Analizar'));
+  }
   return qs;
 }
 /* Representaciones accesibles y responsivas de vectores, bloques Scratch y diagramas del segundo parcial */
