@@ -92,6 +92,13 @@ La pestaña administrativa **Tareas** muestra únicamente los grupos que tienen 
 
 El tema predeterminado es **Claro**, con fondo blanco. En **Preferencias → Tema** puedes elegir **Automático (sistema)**, **Claro** u **Oscuro**. Las preferencias de tema que ya estaban guardadas se respetan; restablecer las preferencias vuelve al tema claro.
 
+### Convenciones visuales de los exámenes
+
+- Solo las páginas de examen usan Arial a 12 pt; esta regla no cambia la tipografía del Dashboard ni de otros módulos.
+- Los bloques de código y pseudocódigo (`.jcode`) conservan Consolas (con Courier New como alternativa) y fondo negro para distinguirlos del enunciado.
+- Los accesos a exámenes activos se muestran en el Dashboard únicamente en escritorio (768 px o más y con un dispositivo de entrada que permita apuntar). Los exámenes se presentan desde una computadora o laptop, no desde un celular o tableta.
+- El Dashboard no muestra el QR. Las copias web y APK deben conservar este comportamiento; sus fuentes siguen siendo independientes.
+
 ## Indicadores de carga y recargas
 
 En Asistencias, las lecturas se mantienen en paralelo y las solicitudes de lectura repetidas se comparten. En el APK, el panel y las fichas muestran primero la última información guardada localmente cuando está disponible, incluso si ya venció su tiempo de frescura, y la actualizan al recuperar conexión. Los loaders indican las cargas que no tienen una copia local.

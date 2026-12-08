@@ -103,8 +103,6 @@ body {
 .gate-top { background: var(--grad-top); color: #fff; padding: 1.1rem 1.4rem; }
 .gate-top .gate-ico { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
   background: rgba(255, 255, 255, .16); font-size: 1.3rem; margin-right: .6rem; }
-.qr-box { background: #fff; padding: 10px; border-radius: 14px; border: 1px solid var(--line); line-height: 0; box-shadow: var(--shadow-sm); }
-.qr-box img, .qr-box canvas { width: 160px; height: 160px; }
 .exam-links .btn { border-radius: 14px; font-weight: 700; padding: .6rem .9rem; text-align: left; }
 .exam-links .btn i { font-size: 1.3rem; }
 .btn-exam-cib { background: linear-gradient(135deg, var(--navy2), #7c3aed); color: #fff; border: 0; }
@@ -656,11 +654,16 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 }
 
 @media (max-width: 767.98px) {
+  #exam-links, #exam-links-status { display: none !important; }
   .container-style { width: 100%; max-width: 100%; }
   .table-wrap { width: 100%; min-width: 0; max-width: 100%; }
   #adm-toolbar input[type="search"] {
     width: 100%;
     max-width: 100% !important;
+  }
+
+  @media (hover: none) {
+    #exam-links, #exam-links-status { display: none !important; }
   }
   .table-cch tbody .sticky-col,
   .table-cch tbody .sticky-right {

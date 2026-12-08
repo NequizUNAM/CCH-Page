@@ -97,7 +97,7 @@ const ApiUrl = {
     this.memory = url.trim();
     try { localStorage.setItem(this.KEY, this.memory); } catch (e) { /* solo en memoria */ }
   },
-  /** ?api=… en la dirección (lo trae el QR) → se guarda y se limpia de la barra. */
+  /** Conserva compatibilidad con URLs antiguas que incluyen ?api=. */
   fromQuery() {
     const params = new URLSearchParams(location.search);
     const url = params.get("api");
@@ -1277,7 +1277,6 @@ const App = {
       if (e.origin !== location.origin || !e.data || e.data.cchExam !== "logout") return;
       App.sessionExpired("admin", "Tu sesión de administrador expiró. Vuelve a entrar.");
     });
-    App.renderQr();
     ApiQueue.init();
     window.addEventListener("online", () => ApiQueue.kick());
     window.setInterval(() => ApiQueue.checkAge(), 15000);
@@ -1292,21 +1291,6 @@ const App = {
     });
 
     App.route();
-  },
-
-  /** QR con la dirección de esta página (sin #, sin parámetros). */
-  renderQr() {
-    const box = $("page-qr");
-    if (!box) return;
-    // Sin URL fija en script.js, el QR lleva el servidor para que el alumno no tenga que configurarlo
-    const url = location.origin + location.pathname + (!ES_APK && !CONFIG.API_URL && ApiUrl.get() ? `?api=${encodeURIComponent(ApiUrl.get())}` : "");
-    box.title = url;
-    if (typeof QRCode === "undefined") {
-      box.replaceChildren(h("a", { href: url, class: "small", text: url }));
-      return;
-    }
-    box.replaceChildren();
-    new QRCode(box, { text: url, width: 320, height: 320, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
   },
 
   show(view) {
@@ -1381,7 +1365,6 @@ const App = {
           API_URL_CONFIRMADA_EN_ESTA_SESION = true;
           UI.toast("success", `Conectado: ${r.message} (v${r.version})`);
           bootstrap.Modal.getOrCreateInstance($("modal-generic")).hide();
-          App.renderQr();
           if (onDone) onDone(); else App.route();
         } catch (error) {
           if (previous) ApiUrl.set(previous); else ApiUrl.set("");

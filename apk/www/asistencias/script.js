@@ -1400,7 +1400,6 @@ const App = {
       if (e.origin !== location.origin || !e.data || e.data.cchExam !== "logout") return;
       App.sessionExpired("admin", "Tu sesión de administrador expiró. Vuelve a entrar.");
     });
-    App.renderQr();
     ApiQueue.init();
     window.addEventListener("online", () => {
       ApiQueue.refreshAfterDrain = true;
@@ -1465,20 +1464,6 @@ const App = {
     } catch (e) {}
 
     App.route();
-  },
-
-  /** QR con la dirección de esta página (sin #, sin parámetros). */
-  renderQr() {
-    const box = $("page-qr");
-    if (!box) return;
-    const url = location.origin + location.pathname + (!ES_APK && !CONFIG.API_URL && ApiUrl.get() ? `?api=${encodeURIComponent(ApiUrl.get())}` : "");
-    box.title = url;
-    if (typeof QRCode === "undefined") {
-      box.replaceChildren(h("a", { href: url, class: "small", text: url }));
-      return;
-    }
-    box.replaceChildren();
-    new QRCode(box, { text: url, width: 320, height: 320, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
   },
 
   show(view) {
@@ -1588,7 +1573,6 @@ const App = {
           const r = await UI.busy(btn, () => Api.call("ping"));
           UI.toast("success", `Conectado: ${r.message} (v${r.version})`);
           bootstrap.Modal.getOrCreateInstance($("modal-generic")).hide();
-          App.renderQr();
           if (onDone) onDone(); else App.route();
         } catch (error) {
           const restored = previous ? ApiUrl.set(previous) : ApiUrl.set("");
