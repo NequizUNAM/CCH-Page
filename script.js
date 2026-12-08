@@ -1649,11 +1649,17 @@ const Student = {
 
   renderGrades(course) {
     const comps = course.components;
+    const hasSiae = course.siae !== null && course.siae !== undefined;
+    const siaeSummary = h("div", { class: "d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 mb-3 border rounded bg-body-tertiary" },
+      h("div", {},
+        h("div", { class: "fw-semibold" }, icon("award", "me-2 text-primary"), "Calificación SIAE actual"),
+        h("div", { class: "small text-body-secondary", text: "Calificación entera; los decimales no se redondean." })),
+      h("span", { class: `badge fs-5 ${!hasSiae ? "text-bg-secondary" : Number(course.siae) < 6 ? "text-bg-danger" : "text-bg-success"}`, text: hasSiae ? String(course.siae) : "Pendiente" }));
     if (!comps.length) {
       if (course.legacy.length) {
-        return h("table", { class: "table table-sm mb-0" }, h("tbody", {}, course.legacy.map(x => h("tr", {}, h("th", { text: x.label }), h("td", { class: "text-end", text: x.value || "—" })))));
+        return h("div", {}, siaeSummary, h("table", { class: "table table-sm mb-0" }, h("tbody", {}, course.legacy.map(x => h("tr", {}, h("th", { text: x.label }), h("td", { class: "text-end", text: x.value || "—" }))))));
       }
-      return h("p", { class: "text-body-secondary small mb-0", text: "Tu profesor aún no publica la forma de evaluación." });
+      return h("div", {}, siaeSummary, h("p", { class: "text-body-secondary small mb-0", text: "Tu profesor aún no publica la forma de evaluación." }));
     }
     const typeHint = { asistencia: "según tu asistencia", proyectos: "según tu equipo", examen: "examen en línea" };
     const rows = comps.map(comp => {
@@ -1667,7 +1673,7 @@ const Student = {
         h("td", {}, Parts.gradeWithBonus(item, comp)));
     });
     const hasBonus = comps.some(c => course.items[c.id] && course.items[c.id].bonus > 0);
-    return h("div", {},
+    return h("div", {}, siaeSummary,
       h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-cch table-hover mb-0" },
         h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Componente" }), h("th", { text: "Peso" }), h("th", { text: "Calificación" }))),
         h("tbody", {}, rows))),

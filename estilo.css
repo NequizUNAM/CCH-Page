@@ -654,3 +654,36 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
   margin-left: auto;
   margin-right: auto;
 }
+
+@media (max-width: 767.98px) {
+  .container-style { width: 100%; max-width: 100%; }
+  .table-wrap { width: 100%; min-width: 0; max-width: 100%; }
+  #adm-toolbar input[type="search"] {
+    width: 100%;
+    max-width: 100% !important;
+  }
+  .table-cch tbody .sticky-col,
+  .table-cch tbody .sticky-right {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    z-index: auto !important;
+    box-shadow: none !important;
+  }
+  .table-cch thead .sticky-col,
+  .table-cch thead .sticky-right {
+    left: auto !important;
+    right: auto !important;
+    z-index: 3 !important;
+    box-shadow: none !important;
+  }
+  .table-cch thead th { white-space: normal; overflow-wrap: anywhere; }
+  .table-cch td.name-cell {
+    min-width: 8rem;
+    max-width: 12rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .table-cch td.cuenta-cell { min-width: 4.8rem; }
+  .table-cch .name-wrap > a { white-space: normal; overflow-wrap: anywhere; }
+}
