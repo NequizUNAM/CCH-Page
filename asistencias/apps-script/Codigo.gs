@@ -3648,6 +3648,7 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
       : [],
     components: result.components,
     items: me.items,
+    siae: me.entero,
     final: me.final,
     finalStrict: me.finalStrict,
     projects
@@ -3657,8 +3658,8 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
 function studentData_(params, ctx) {
   const cuenta = ctx.cuenta;
   const ids = studentCourseIds_(cuenta);
-  // Al alumno nunca se le envían comentarios, observaciones de equipo ni notas,
-  // ni los promedios calculados (solo sus calificaciones por componente).
+  // El alumno recibe sus calificaciones por componente y la nota entera SIAE,
+  // pero no los promedios generales ni información privada.
   const courses = ids.map(id => {
     const c = buildStudentCourse_(id, cuenta);
     delete c.final;

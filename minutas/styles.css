@@ -830,14 +830,17 @@ body.apk-app .encabezado {
 .login-form .alert { margin-bottom: 16px; }
 
 @media (max-width: 720px) {
-  .contenedor { padding-right: 14px; padding-left: 14px; }
+  .contenedor { width: 100%; max-width: 100%; padding-right: 14px; padding-left: 14px; }
+  #tabla-sesiones-wrap { width: 100%; min-width: 0; max-width: 100%; -webkit-overflow-scrolling: touch; }
   .encabezado .contenedor { flex-wrap: wrap; gap: 5px 12px; }
   .volver-menu { padding: 3px 8px; }
   .encabezado .subtitulo { flex-basis: calc(100% - 85px); }
   .encabezado .sesion-activa { flex-basis: 100%; }
   .tabs { gap: 2px; }
   .tab-boton { padding: 9px 11px; }
-  .tabla-minutas td { max-width: 250px; }
+  .tabla-minutas td { max-width: 250px; overflow-wrap: anywhere; }
+  .tabla-minutas td:nth-child(5) { white-space: normal; }
+  .adjuntos-sesion { min-width: 0; flex-wrap: wrap; }
   .barra-herramientas input[type="search"] { flex-basis: 100%; }
   .barra-herramientas .btn-group { flex: 1 1 100%; }
   .barra-herramientas .btn-group .btn { flex: 1; }
