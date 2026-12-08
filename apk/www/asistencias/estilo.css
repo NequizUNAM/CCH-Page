@@ -886,27 +886,50 @@ body.apk-app .apk-att-table-wrap {
   width: 100%;
   min-width: 0;
   max-width: 100%;
+  max-height: none;
+  min-height: 0;
   overflow-x: auto;
-  overflow-y: auto;
+  overflow-y: hidden;
 }
 body.apk-app .apk-matrix-table {
   width: max-content;
   min-width: 100%;
+  max-width: none;
+}
+body.apk-app .apk-att-table-wrap .apk-matrix-table thead th,
+body.apk-app .apk-att-table-wrap .apk-matrix-table .sticky-col,
+body.apk-app .apk-att-table-wrap .apk-matrix-table .sticky-right {
+  position: static;
+  top: auto;
+  left: auto;
+  right: auto;
+  z-index: auto;
+  box-shadow: none;
+}
+body.apk-app .apk-att-table-wrap .table-scroll-hint {
+  position: static;
+  width: 100%;
+}
+body.apk-app .apk-matrix-table th,
+body.apk-app .apk-matrix-table td {
+  max-width: 9rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body.apk-app .apk-matrix-table .th-link {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 body.apk-app .table-cch th.apk-matrix-student-head {
-  left: 0;
-  z-index: 6;
-  min-width: 9.5rem;
+  min-width: 8rem;
+  max-width: 10rem;
   text-align: left;
 }
 body.apk-app .table-cch td.apk-matrix-student {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  min-width: 9.5rem;
-  max-width: 12rem;
+  min-width: 8rem;
+  max-width: 10rem;
   background-color: var(--bs-body-bg) !important;
-  box-shadow: 1px 0 0 var(--line);
   white-space: normal;
 }
 body.apk-app .apk-matrix-student .name-wrap {

@@ -2708,7 +2708,7 @@ const Admin = {
     const mobileCaptureList = h("div", { class: `apk-mobile-capture-list ${Admin.captureMode ? "is-active" : ""}` });
     const matrixStudentCell = s => {
       const cell = Admin.nameCell(s);
-      cell.classList.remove("sticky-name");
+      cell.classList.remove("sticky-col", "sticky-name");
       cell.classList.add("apk-matrix-student");
       cell.append(h("span", { class: "apk-matrix-account mono", text: s.cuenta }));
       return cell;
@@ -2722,9 +2722,9 @@ const Admin = {
           if (view === "grades") {
             return h("tr", {}, studentCell,
               g.components.map(comp => gradeCell(s, comp)),
-              h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
-              h("td", { class: "text-body-secondary sticky-right cap-strict", text: Fmt.grade(s.finalStrict) }),
-              h("td", { class: "fw-semibold sticky-right cap-entera", text: s.entero ?? "" }));
+              h("td", { class: `final-cell cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
+              h("td", { class: "text-body-secondary cap-strict", text: Fmt.grade(s.finalStrict) }),
+              h("td", { class: "fw-semibold cap-entera", text: s.entero ?? "" }));
           }
           Parts.applyFaltas(studentCell.querySelector(".apk-matrix-account"), s.counts && s.counts.falta);
           const r = Parts.risk(s);
@@ -2860,12 +2860,12 @@ const Admin = {
         h("span", { class: "apk-triage-label fw-semibold text-body-secondary", text: "Necesitan atención:" }), ...chips)));
 
     tableHead.replaceChildren(view === "grades"
-      ? h("tr", {}, th("Alumno", true, "text-start sticky-col apk-matrix-student-head"),
+      ? h("tr", {}, th("Alumno", true, "text-start apk-matrix-student-head"),
         g.components.map(componentTh),
-        th("Final", true, "sticky-right cap-final"),
-        th("Estricta", true, "sticky-right cap-strict", "Lo no evaluado cuenta 0"),
-        th("Entera", true, "sticky-right cap-entera", "Suma de porcentajes sin redondear"))
-      : h("tr", {}, th("Alumno", true, "text-start sticky-col apk-matrix-student-head"),
+        th("Final", true, "cap-final"),
+        th("Estricta", true, "cap-strict", "Lo no evaluado cuenta 0"),
+        th("Entera", true, "cap-entera", "Suma de porcentajes sin redondear"))
+      : h("tr", {}, th("Alumno", true, "text-start apk-matrix-student-head"),
         th("⚠", true, "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
         th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
         dateCols.map(x => th(x.d.label, x.d.visible)),
