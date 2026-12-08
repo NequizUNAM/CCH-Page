@@ -43,7 +43,8 @@
     proyectoBase: null,
     slugActual: null,
     tab: 'minutas',
-    ordenDesc: true,       // minutas: más reciente primero
+    ordenCampo: 'fecha',
+    ordenDesc: true,
     filtroTipo: 'todos',
     busqueda: '',
     filtroResponsable: 'todos',
@@ -1025,7 +1026,28 @@
       }
       return true;
     });
-    return R.ordenarSesiones(filtradas, estado.ordenDesc);
+    if (estado.ordenCampo === 'fecha') {
+      return R.ordenarSesiones(filtradas, estado.ordenDesc);
+    }
+    filtradas.sort(function (a, b) {
+      var valorA, valorB, comparacion;
+      if (estado.ordenCampo === 'tipo') {
+        valorA = R.tipoNormalizado(a.tipo);
+        valorB = R.tipoNormalizado(b.tipo);
+      } else if (estado.ordenCampo === 'sesion') {
+        valorA = a.numero_sesion == null ? '' : a.numero_sesion;
+        valorB = b.numero_sesion == null ? '' : b.numero_sesion;
+      } else {
+        valorA = a.titulo || '';
+        valorB = b.titulo || '';
+      }
+      comparacion = String(valorA).localeCompare(String(valorB), 'es', {
+        numeric: true,
+        sensitivity: 'base'
+      });
+      return estado.ordenDesc ? -comparacion : comparacion;
+    });
+    return filtradas;
   }
 
   function metaSesion(s) {
@@ -1271,7 +1293,7 @@
         '<button type="button" class="boton-secundario" data-exportar-md="' +
         R.escapeHtml(s.id || '') + '">Descargar .md</button>' +
         '<button type="button" class="boton-secundario" data-exportar-doc="' +
-        R.escapeHtml(s.id || '') + '">Descargar .doc</button>' +
+        R.escapeHtml(s.id || '') + '">Google Docs</button>' +
         '<button type="button" class="btn btn-sm btn-outline-primary" data-editar-sesion="' +
         indice + '">' + (puedeEditar ? 'Editar' : 'Ver') + '</button>' +
         '</div></article></div>';
@@ -1423,15 +1445,37 @@
       });
     }
     var orden = $('boton-orden');
-    if (orden) {
-      orden.addEventListener('click', function () {
-        estado.ordenDesc = !estado.ordenDesc;
-        orden.innerHTML = iconoUI('ordenar') + '<span>' +
-          (estado.ordenDesc
-            ? 'Más reciente primero' : 'Más antigua primero') + '</span>';
+    var campoOrden = $('orden-campo-minutas');
+    function actualizarEtiquetaOrden() {
+      if (!orden) return;
+      var etiqueta = orden.querySelector('span');
+      if (!etiqueta) return;
+      if (estado.ordenCampo === 'fecha') {
+        etiqueta.textContent = estado.ordenDesc
+          ? 'Más reciente primero' : 'Más antigua primero';
+      } else if (estado.ordenCampo === 'sesion') {
+        etiqueta.textContent = estado.ordenDesc
+          ? 'Mayor número primero' : 'Menor número primero';
+      } else {
+        etiqueta.textContent = estado.ordenDesc ? 'Z–A primero' : 'A–Z primero';
+      }
+    }
+    if (campoOrden) {
+      campoOrden.value = estado.ordenCampo;
+      campoOrden.addEventListener('change', function () {
+        estado.ordenCampo = campoOrden.value;
+        actualizarEtiquetaOrden();
         renderMinutas();
       });
     }
+    if (orden) {
+      orden.addEventListener('click', function () {
+        estado.ordenDesc = !estado.ordenDesc;
+        actualizarEtiquetaOrden();
+        renderMinutas();
+      });
+    }
+    actualizarEtiquetaOrden();
     document.querySelectorAll('.chip-tipo').forEach(function (chip) {
       chip.addEventListener('click', function () {
         estado.filtroTipo = chip.getAttribute('data-tipo');
@@ -1916,8 +1960,7 @@
       descargarArchivo(nombreBaseArchivo() + '-minuta.md',
         markdownSesion(s), 'text/markdown;charset=utf-8');
     } else {
-      descargarArchivo(nombreBaseArchivo() + '-minuta.doc',
-        wordSesion(s), 'application/msword;charset=utf-8');
+      exportarGoogleDoc([String(id)]);
     }
   }
 
@@ -1926,86 +1969,43 @@
       descargarArchivo(nombreBaseArchivo() + '-minutas.md',
         markdownProyectoFiltrado(), 'text/markdown;charset=utf-8');
     } else if (formato === 'doc') {
-      descargarArchivo(nombreBaseArchivo() + '-minutas.doc',
-        wordProyectoFiltrado(), 'application/msword;charset=utf-8');
+      exportarGoogleDoc(sesiones.map(function (s) { return String(s.id || ''); }));
     } else {
       window.print(); // PDF: hoja de estilos @media print
     }
   }
 
-  /**
-   * Documento Word (.doc) con HTML compatible con Word.
-   * Las imágenes van en tabla de 2 columnas x 1 fila
-   * (imagen | pie y datos). NO es .docx nativo: es un .doc HTML
-   * que Word abre directamente (ver README.md).
-   */
-  function wordSesion(s) {
-    var p = estado.proyecto.proyecto || {};
-    var evs = R.fusionarEvidencias(
-      s.evidencias || [], estado.proyecto.evidencias || []);
-    var html = [];
-    html.push('<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-      'xmlns:w="urn:schemas-microsoft-com:office:word" ' +
-      'xmlns="http://www.w3.org/TR/REC-html40">');
-    html.push('<head><meta charset="utf-8">' +
-      '<title>' + R.escapeHtml(s.titulo || 'Minuta') + '</title>' +
-      '<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;}' +
-      'h1{color:#002663;} h2{color:#002663;} ' +
-      'table{border-collapse:collapse;margin:8pt 0;}' +
-      'td{border:1pt solid #999;padding:6pt;vertical-align:top;}' +
-      'img{max-width:320px;}</style></head><body>');
-    html.push('<h1>' + R.escapeHtml(s.titulo || '(Sin título)') + '</h1>');
-    html.push('<p><b>Proyecto:</b> ' +
-      R.escapeHtml((p.hashtag || '') + ' ' + (p.nombre || '')) + '<br>' +
-      '<b>Tipo:</b> ' + R.escapeHtml(R.tipoNormalizado(s.tipo)) + '<br>' +
-      '<b>Fecha:</b> ' + R.escapeHtml(R.formatearFecha(s.fecha)) + '</p>');
-    html.push(R.renderTexto(s.texto || ''));
-    var acuerdos = s.acuerdos || [];
-    if (acuerdos.length) {
-      html.push('<h2>Acuerdos</h2><ul>' +
-        acuerdos.map(function (a) {
-          return '<li>' + R.escapeHtml(a.texto || '') + '</li>';
-        }).join('') + '</ul>');
+  function exportarGoogleDoc(sessionIds) {
+    var solicitados = sessionIds || [];
+    var ids = solicitados.filter(function (id) { return id; });
+    if (!ids.length || ids.length !== solicitados.length) {
+      mensaje('Una o más minutas no tienen identificador para exportarse. Actualiza el proyecto e intenta de nuevo.', 'error');
+      return;
     }
-    if (evs.length) {
-      html.push('<h2>Evidencias</h2>');
-      evs.forEach(function (ev) {
-        var img = ev.miniatura
-          ? '<img src="' + R.escapeHtml(ev.miniatura) + '" alt="' +
-            R.escapeHtml(ev.pie || ev.nombre || '') + '">'
-          : R.escapeHtml(ev.nombre || '');
-        html.push('<table><tr><td>' + img + '</td><td>' +
-          '<b>' + R.escapeHtml(ev.pie || ev.nombre || '') + '</b><br>' +
-          R.escapeHtml(ev.nombre || '') + '<br>' +
-          R.formatearTamano(ev.tamano) +
-          (ev.url ? '<br>' + R.escapeHtml(ev.url) : '') +
-          '</td></tr></table>');
-      });
+    if (ids.length > 200) {
+      mensaje('Exporta hasta 200 minutas por documento de Google Docs.', 'error');
+      return;
     }
-    html.push('</body></html>');
-    return html.join('\n');
-  }
-
-  function wordProyectoFiltrado() {
-    var sesiones = sesionesFiltradas();
-    var partes = sesiones.map(function (s) { return wordSesionCuerpo(s); });
-    return '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-      'xmlns:w="urn:schemas-microsoft-com:office:word" ' +
-      'xmlns="http://www.w3.org/TR/REC-html40">' +
-      '<head><meta charset="utf-8">' +
-      '<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt;}' +
-      'h1{color:#002663;} h2{color:#002663;} ' +
-      'table{border-collapse:collapse;margin:8pt 0;}' +
-      'td{border:1pt solid #999;padding:6pt;vertical-align:top;}' +
-      'img{max-width:320px;}</style></head><body>' +
-      partes.join('<hr>') + '</body></html>';
-  }
-
-  function wordSesionCuerpo(s) {
-    // Reutiliza wordSesion y extrae solo el contenido del body.
-    var doc = wordSesion(s);
-    var m = /<body>([\s\S]*)<\/body>/.exec(doc);
-    return m ? m[1] : doc;
+    var ventana = window.open('about:blank', '_blank');
+    if (!ventana) {
+      mensaje('Permite ventanas emergentes para abrir el documento de Google Docs.', 'error');
+      return;
+    }
+    ventana.document.title = 'Preparando documento';
+    ventana.document.body.textContent = 'Generando el documento de Google Docs…';
+    solicitarApi({
+      action: 'exportarGoogleDoc',
+      slug: estado.slugActual,
+      sessionIds: ids,
+      sessionToken: estado.sessionToken
+    }).then(function (datos) {
+      if (!datos.documentUrl) throw new Error('El servidor no devolvió el enlace del documento.');
+      ventana.location.href = datos.documentUrl;
+      mensaje('Documento de Google Docs creado. Las imágenes se insertaron desde Google Drive.', 'success');
+    }).catch(function (err) {
+      ventana.close();
+      if (!manejarSesionExpirada(err)) mensaje(err.message, 'error');
+    });
   }
 
   function initExportaciones() {

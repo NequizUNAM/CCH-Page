@@ -546,7 +546,7 @@ body {
   font-size: 15px;
 }
 
-.contenedor { max-width: 1180px; }
+.contenedor { width: 90%; max-width: 1180px; }
 .proyectos-tabla th,
 .proyectos-tabla td { padding: 13px 16px; }
 .proyectos-tabla thead th { white-space: normal; }

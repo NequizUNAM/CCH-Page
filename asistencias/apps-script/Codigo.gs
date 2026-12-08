@@ -305,6 +305,7 @@ function routes_() {
   saveLinks:          { auth: "admin", fn: saveLinks_, lock: true },
   createGroup:        { auth: "admin", fn: createGroup_, lock: true },
   addStudent:         { auth: "admin", fn: synced(addStudent_, byParam), lock: true },
+  addStudents:        { auth: "admin", fn: synced(addStudents_, byParam), lock: true },
   removeStudent:      { auth: "admin", fn: removeStudent_, lock: true },
   setStudentStatus:   { auth: "admin", fn: setStudentStatus_, lock: true },
 
@@ -4253,6 +4254,81 @@ function addStudent_(params) {
     }
   }
   return { message: `${nombre} inscrito en ${group.label}${status ? ` (${status})` : ""}.` };
+}
+
+/** Inscribe un lote de alumnos sin perder los errores individuales. Máximo 100 por solicitud. */
+function addStudents_(params) {
+  const idCurso = cleanText_(params.idCurso);
+  const students = Array.isArray(params.students) ? params.students : [];
+  if (!students.length) throw new Error("No hay alumnos para importar.");
+  if (students.length > 100) throw new Error("Importa hasta 100 alumnos por solicitud.");
+
+  const errors = [];
+  const grupo = requireGroup_(idCurso);
+  const existing = new Set(studentRecords_()
+    .filter(record => record.course === idCurso)
+    .map(record => record.cuenta));
+  const knownNames = studentNames_();
+  const seen = new Set();
+  const valid = [];
+  students.forEach((student, index) => {
+    const fila = Number(student && student.fila) || index + 2;
+    if (!student || typeof student !== "object" || Array.isArray(student)) {
+      errors.push({ row: fila, cuenta: "", error: "Los datos de la fila no son válidos." });
+      return;
+    }
+    const cuenta = limpiarCuenta_(student.cuenta);
+    const nombre = cleanText_(student.nombre).toUpperCase().slice(0, 80) ||
+      knownNames[cuenta] || "";
+    const status = cleanText_(student.status);
+    const problemas = [];
+    if (!cuenta) problemas.push("Número de cuenta inválido.");
+    else if (existing.has(cuenta)) problemas.push("Ese alumno ya está inscrito en el grupo.");
+    else if (seen.has(cuenta)) problemas.push("Cuenta duplicada en la importación.");
+    if (!nombre) problemas.push("Escribe el nombre del alumno.");
+    if (status && !STUDENT_STATUSES.some(item => item.value === status)) {
+      problemas.push("Estatus inválido.");
+    }
+    if (problemas.length) {
+      errors.push({
+        row: fila,
+        cuenta: cleanText_(student.cuenta),
+        error: problemas.join(" ")
+      });
+      return;
+    }
+    seen.add(cuenta);
+    valid.push({
+      row: fila,
+      cuenta,
+      nombre,
+      email: cleanText_(student.email),
+      status
+    });
+  });
+
+  let imported = 0;
+  for (const student of valid) {
+    try {
+      addStudent_({
+        idCurso,
+        cuenta: student.cuenta,
+        nombre: student.nombre,
+        email: student.email,
+        status: student.status
+      });
+      imported++;
+    } catch (error) {
+      throw new Error(`Importación interrumpida después de ${imported} alumno(s); fila ${student.row}: ${error.message}`);
+    }
+  }
+
+  return {
+    message: `Se inscribieron ${imported} de ${students.length} alumno(s) en ${grupo.label}.`,
+    imported,
+    total: students.length,
+    errors
+  };
 }
 
 /** Cambia el Status (Acta, Reprobado…) de la inscripción del alumno en ese grupo. */

@@ -2485,15 +2485,17 @@ const Admin = {
         Admin.renderTab();
       }
     }, icon(Admin.captureMode ? "check2" : "pencil-square", "me-1"), Admin.captureMode ? "Terminar captura" : "Capturar calificaciones");
-    const exportButton = h("button", {
+    const moreOptionsButton = h("button", {
       class: "btn btn-sm btn-outline-secondary",
       type: "button",
-      title: "Abrir el modal de exportación e importación",
-      onclick: () => {
+      title: "Abrir exportación, alta e importación de alumnos",
+      onclick: async () => {
         if (Admin.dirty.size) return UI.toast("warning", "Guarda las calificaciones pendientes antes de exportar o importar.");
+        if (!(await Admin.leaveCapture())) return;
+        Admin.renderTab();
         Admin.exportModal();
       }
-    }, icon("box-arrow-up", "me-1"), "Exportar");
+    }, icon("three-dots", "me-1"), "Más opciones");
     refreshCapture();
 
     $("adm-toolbar").replaceChildren(h("div", { class: "vstack gap-2" },
@@ -2504,9 +2506,8 @@ const Admin = {
           viewButton("grades", "2-circle", "Ponderaciones", "Mostrar solo los campos de calificación")),
         captureButton,
         saveBtn,
-        exportButton,
-        h("button", { class: "btn btn-sm btn-outline-primary", type: "button", title: "Agregar un alumno al grupo", onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.addStudentModal(); } } }, icon("person-plus", "me-1"), "Nuevo alumno"),
-        h("button", { class: "btn btn-sm btn-outline-dark", type: "button", title: "Visibilidad y enlaces de columnas del reporte", onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.columnsModal(); } } }, icon("layout-three-columns", "me-1"), "Columnas")),
+        h("button", { class: "btn btn-sm btn-outline-dark", type: "button", title: "Visibilidad y enlaces de columnas del reporte", onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.columnsModal(); } } }, icon("layout-three-columns", "me-1"), "Columnas"),
+        moreOptionsButton),
       h("div", { class: "d-flex flex-wrap align-items-center gap-2 small" },
         h("span", { class: "fw-semibold text-body-secondary", text: "Necesitan atención:" }), ...chips)));
 
@@ -2552,19 +2553,40 @@ const Admin = {
         modal.close();
       }
     });
+    const studentFileInput = h("input", {
+      type: "file",
+      accept: ".xlsx",
+      class: "visually-hidden",
+      onchange: e => {
+        const file = e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        $("modal-generic").addEventListener("hidden.bs.modal", () => Admin.importStudents(file), { once: true });
+        modal.close();
+      }
+    });
     const importOption = h("label", { class: "btn btn-outline-secondary w-100 text-start p-3" },
       h("span", { class: "d-flex align-items-start gap-3" }, icon("file-earmark-arrow-up", "fs-5"),
         h("span", {}, h("span", { class: "d-block fw-semibold", text: "Importar plantilla Excel" }),
           h("span", { class: "d-block small", text: "Cargar las calificaciones desde la plantilla descargada." }))),
       fileInput);
     modal = UI.modal({
-      title: [icon("box-arrow-up", "me-2"), `Exportar · ${Admin.group.group.label}`],
+      title: [icon("three-dots", "me-2"), `Más opciones · ${Admin.group.group.label}`],
       body: h("div", { class: "vstack gap-2" },
         option("send-check", "Exportar a PSI", "Preparar las sugerencias del grupo para PSI.", () => Admin.psiModal(), "btn-outline-success"),
         option("file-earmark-spreadsheet", "Plantilla Excel", "Descargar o capturar calificaciones por alumno.", () => Admin.gradesTemplate()),
         importOption,
         option("table", "Reporte del grupo · Excel", "Exportar la estructura completa de Reporte_, con grupo, materia y fecha.", () => Admin.exportGroup(),
-          "btn-outline-primary", !Admin.group.attendance)
+          "btn-outline-primary", !Admin.group.attendance),
+        option("person-plus", "Nuevo alumno", "Inscribir un alumno individualmente en el grupo activo.", async () => {
+          if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.addStudentModal(); }
+        }, "btn-outline-primary"),
+        option("file-earmark-spreadsheet", "Plantilla para alumnos", "Descargar el formato y las instrucciones de destino.", () => Admin.studentsTemplate()),
+        h("label", { class: "btn btn-outline-secondary w-100 text-start p-3" },
+          h("span", { class: "d-flex align-items-start gap-3" }, icon("file-earmark-arrow-up", "fs-5"),
+            h("span", {}, h("span", { class: "d-block fw-semibold", text: "Importar alumnos" }),
+              h("span", { class: "d-block small", text: "Inscribir las filas válidas en el grupo activo." }))),
+          studentFileInput)
       ),
       footer: [h("button", { class: "btn btn-secondary", type: "button", "data-bs-dismiss": "modal", text: "Cerrar" })],
       size: "modal-lg"
@@ -3069,6 +3091,128 @@ const Admin = {
       { name: g.group.label, rows: [header].concat(rows), widths: [13, 42].concat(comps.map(() => 13)), header: true },
       { name: "Instrucciones", rows: help, widths: [90] }
     ]), `Calificaciones_${Fmt.normalize(g.group.label).replace(/[^a-z0-9]+/g, "_")}.xlsx`);
+  },
+
+  /** Plantilla para inscribir alumnos únicamente en el grupo activo. */
+  studentsTemplate() {
+    const g = Admin.group;
+    const statuses = (g.statuses || []).map(x => `${x.value || "(vacío)"} = ${x.label}`).join(" · ");
+    const rows = [
+      ["Cuenta", "Nombre", "Correo", "Estado"].map(v => ({ v, s: "head" })),
+      ["", "", "", ""]
+    ];
+    const instructions = [
+      [{ v: "Plantilla para importar alumnos", s: "head" }],
+      [`Grupo de destino: ${g.group.label}`],
+      ["La importación se aplicará exclusivamente al grupo activo al momento de cargar el archivo."],
+      ["Completa una fila por alumno en la hoja Alumnos. Cuenta y Nombre son obligatorios; Correo y Estado son opcionales."],
+      ["Cuenta debe contener solo dígitos. No dupliques cuentas dentro del archivo."],
+      [`Estados admitidos: ${statuses || "sin opciones configuradas"}. Usa el valor de Estado; deja la celda vacía para Regular.`],
+      ["Máximo 100 alumnos por importación; si son más, divide la lista en varios archivos."],
+      ["La hoja Instrucciones no se importa. Guarda el archivo como .xlsx y usa Más opciones → Importar alumnos."]
+    ];
+    Xlsx.download(Xlsx.write([
+      { name: "Alumnos", rows, widths: [18, 38, 38, 20], header: true },
+      { name: "Instrucciones", rows: instructions, widths: [110] }
+    ]), `Alumnos_${Fmt.normalize(g.group.label).replace(/[^a-z0-9]+/g, "_")}.xlsx`);
+  },
+
+  /** Valida una plantilla y pide confirmación antes de inscribir en el grupo activo. */
+  async importStudents(file) {
+    const g = Admin.group;
+    let sheets;
+    try { sheets = await Xlsx.read(file); }
+    catch (error) { return UI.toast("danger", error.message); }
+
+    const key = value => Fmt.normalize(value).replace(/[\s_\-.]+/g, "");
+    const sheet = sheets.find(x => key(x.name) === "alumnos") ||
+      sheets.find(x => !/instrucciones/i.test(x.name)) || sheets[0];
+    if (!sheet) return UI.toast("danger", "El archivo no contiene una hoja de alumnos.");
+    const header = (sheet.rows[0] || []).map(value => String(value ?? ""));
+    const iCuenta = header.findIndex(value => key(value) === "cuenta");
+    const iNombre = header.findIndex(value => key(value) === "nombre");
+    const iCorreo = header.findIndex(value => key(value) === "correo" || key(value) === "email");
+    const iEstado = header.findIndex(value => key(value) === "estado" || key(value) === "status");
+    if (iCuenta === -1 || iNombre === -1) {
+      return UI.toast("danger", `La hoja «${sheet.name}» debe tener las columnas Cuenta y Nombre.`);
+    }
+
+    const statuses = g.statuses || [];
+    const statusFor = raw => {
+      const value = String(raw ?? "").trim();
+      if (!value) return "";
+      const match = statuses.find(item =>
+        key(item.value) === key(value) || key(item.label) === key(value));
+      return match ? match.value : null;
+    };
+    const seen = new Set();
+    const students = [];
+    const issues = [];
+    sheet.rows.slice(1).forEach((row, index) => {
+      const line = index + 2;
+      const rawAccount = row[iCuenta];
+      const rawName = row[iNombre];
+      const rawEmail = iCorreo === -1 ? "" : row[iCorreo];
+      const rawStatus = iEstado === -1 ? "" : row[iEstado];
+      if ([rawAccount, rawName, rawEmail, rawStatus].every(value => value === "" || value === null || value === undefined)) return;
+      const account = String(rawAccount ?? "").trim().replace(/[\s,]/g, "").replace(/\.0+$/, "");
+      const name = String(rawName ?? "").trim();
+      const email = String(rawEmail ?? "").trim();
+      const status = statusFor(rawStatus);
+      const errors = [];
+      if (!/^\d+$/.test(account)) errors.push("Cuenta debe contener solo dígitos");
+      if (!name) errors.push("falta Nombre");
+      if (account && seen.has(account)) errors.push("Cuenta duplicada en el archivo");
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push("Correo no válido");
+      if (status === null) errors.push("Estado no reconocido");
+      if (errors.length) {
+        issues.push(`Fila ${line}: ${errors.join(", ")}`);
+        return;
+      }
+      seen.add(account);
+      students.push({ cuenta: account, nombre: name, email, status, fila: line });
+    });
+
+    if (students.length > 100) {
+      return UI.toast("warning", "Importa hasta 100 alumnos por archivo para asegurar un resultado verificable.");
+    }
+    if (!students.length) {
+      return UI.toast("warning", issues.length
+        ? `No hay filas válidas. ${issues.slice(0, 5).join("; ")}`
+        : "La hoja no contiene alumnos para importar.");
+    }
+
+    const ok = h("button", { class: "btn btn-primary", type: "button" },
+      icon("file-earmark-arrow-up", "me-1"), `Inscribir ${students.length}`);
+    const preview = UI.modal({
+      title: [icon("people", "me-2"), "Importar alumnos"],
+      body: h("div", { class: "small" },
+        h("p", {}, "Grupo de destino: ", h("strong", { text: g.group.label })),
+        h("p", {}, `Se procesarán ${students.length} fila(s) válidas de la hoja «${sheet.name}».`),
+        issues.length ? h("div", { class: "alert alert-warning py-2" },
+          h("p", { class: "mb-1", text: `${issues.length} fila(s) se omitirán por errores:` }),
+          h("ul", { class: "mb-0" }, ...issues.slice(0, 8).map(issue => h("li", { text: issue }))),
+          issues.length > 8 ? h("p", { class: "mb-0 mt-1", text: `y ${issues.length - 8} más.` }) : null) : null,
+        h("div", { class: "alert alert-light border mb-0" },
+          "Las filas válidas se inscribirán en Students y, si el grupo tiene Reporte_, también se agregarán ahí.")
+      ),
+      footer: [h("button", { class: "btn btn-secondary", type: "button", "data-bs-dismiss": "modal", text: "Cancelar" }), ok]
+    });
+    ok.addEventListener("click", async () => {
+      try {
+        const result = await UI.busy(ok, () => Api.call("addStudents", {
+          idCurso: g.group.id, students
+        }, "admin"));
+        const failures = result.errors || [];
+        UI.toast(failures.length ? "warning" : "success",
+          result.message + (failures.length ? "\n" + failures.slice(0, 8).map(x => `Fila ${x.row}: ${x.error}`).join("\n") : ""),
+          10000);
+        preview.close();
+        if (result.imported) Admin.loadGroup();
+      } catch (error) {
+        if (error.code !== "AUTH") UI.toast("danger", error.message);
+      }
+    });
   },
 
   /** Lee el Excel, empata por Cuenta y por nombre de componente, muestra resumen y guarda. */

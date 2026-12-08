@@ -212,22 +212,34 @@ listas con viñetas (`- `), negritas (`**texto**`) y enlaces
 de rutas relativas seguras). La conversión ocurre solo en ejecución;
 nunca se guarda HTML.
 
-### Exportación (en cliente, sin guardar copias en Drive)
+### Exportación
 
 - **Markdown (.md):** una minuta o el conjunto filtrado del proyecto.
-- **Word (.doc):** una minuta o el conjunto filtrado. Salvedad
-  importante: es un **.doc HTML compatible con Word, no un .docx
-  nativo** (generar .docx real es imposible sin librerías, y este
-  visor no usa ninguna). Word lo abre directamente; las imágenes van
-  en tabla de 2 columnas × 1 fila (imagen | pie y datos). No se
-  finge que sea .docx.
+- **Google Docs:** una minuta o el conjunto filtrado. Apps Script copia
+  la plantilla configurada e inserta imágenes como contenido del
+  documento a partir de blobs de Drive (con miniatura compatible como
+  alternativa para formatos no admitidos). No depende de enlaces a
+  miniaturas externas. Desde Google Docs se puede descargar una copia
+  Word o PDF.
 - **PDF:** `window.print()` con hoja de estilos `@media print` limpia
   (oculta navegación, filtros y botones).
 
+Para preparar la exportación, ejecuta `prepararPlantillaMinutasGoogleDocs`
+una vez desde el editor de Apps Script y autoriza el acceso solicitado.
+La función crea una plantilla inicial en Drive; puedes darle formato,
+pero conserva `{{PROYECTO}}`, `{{FOLIO}}`, `{{FECHA_EXPORTACION}}` y
+`{{SESIONES}}` (este último debe estar solo en un párrafo del cuerpo).
+Después de publicar los cambios de `Code.gs` como una nueva versión del
+Web App, la exportación generará una copia por solicitud en la carpeta
+de la plantilla. Si los usuarios del visor necesitan abrir los resultados,
+coloca la plantilla en una carpeta compartida con ellos; no se habilita
+acceso público a los documentos.
+
 ## Notas de compatibilidad con los datos reales
 
-- El orden de las sesiones en `bitacora.json` **no es cronológico**:
-  el visor ordena por fecha siempre.
+- El orden original de las sesiones en `bitacora.json` **no es
+  cronológico**. El visor permite ordenar por fecha, tipo, título o
+  número de sesión.
 - Las sesiones **no** traen `pendientes[]` ni `hitos[]` dentro
   (los pendientes y los hitos viven a nivel de `bitacora.json`).
 - Estado de pendiente: abierto = `Pendiente`/`abierto`;

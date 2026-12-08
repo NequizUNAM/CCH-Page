@@ -145,6 +145,13 @@
 
       <div class="barra-herramientas">
         <input type="search" id="buscador" placeholder="Buscar por texto o fecha…" aria-label="Buscar en minutas">
+        <label for="orden-campo-minutas">Ordenar por:</label>
+        <select id="orden-campo-minutas" aria-label="Columna para ordenar minutas">
+          <option value="fecha">Fecha</option>
+          <option value="tipo">Tipo</option>
+          <option value="titulo">Minuta</option>
+          <option value="sesion">Sesión</option>
+        </select>
         <button type="button" id="boton-orden" class="boton-secundario">
           <svg class="icono-ui" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 4 0 16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"></path></svg>
           <span>Más reciente primero</span>
@@ -184,7 +191,7 @@
         </button>
         <button type="button" id="exportar-doc" class="boton">
           <svg class="icono-ui" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h8"></path></svg>
-          Word (.doc)
+          Google Docs
         </button>
         <button type="button" id="exportar-pdf" class="boton">
           <svg class="icono-ui" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6M8 13h8M8 17h5"></path></svg>

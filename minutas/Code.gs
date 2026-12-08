@@ -2,8 +2,8 @@
  * Code.gs — Backend del Visor del Módulo Minutas.
  *
  * Web App de Google Apps Script. POST requiere credenciales propias de
- * Minutas para consultar el índice, leer proyectos o guardar ediciones.
- * No crea ni borra archivos.
+ * Minutas para consultar el índice, leer proyectos, guardar ediciones o
+ * generar copias nativas de Google Docs.
  *
  * Arquitectura vigente (consolidación 2026-12-05, Opción C + Opción A + Esquema A):
  *   - Enrutador maestro (Nivel 0):
@@ -18,7 +18,7 @@
  *       Muse [!]/NNNN.- nombre/minutas/bitacora.json, ficha.md, Evidencias/, anexos/
  *
  * Rutas (POST JSON, campo action):
- *   login, logout, indice, proyecto, miniatura, documentos, actualizar
+ *   login, logout, indice, proyecto, miniatura, documentos, exportarGoogleDoc, actualizar
  *
  * Acceso: cuentas propias almacenadas como hashes en MINUTAS_CUENTAS_JSON.
  * Desplegar como Web App ejecutando como el propietario ("Yo") y acceso
@@ -80,6 +80,8 @@ function doPost(e) {
         String(solicitud.slug || ''),
         String(solicitud.fileId || '')
       );
+    } else if (solicitud.action === 'exportarGoogleDoc') {
+      respuesta = exportarGoogleDoc_(solicitud);
     } else if (solicitud.action === 'actualizar') {
       exigirEditorMinutas_(sesion);
       respuesta = actualizarRegistro_(solicitud);
@@ -1014,6 +1016,294 @@ function miniatura_(slug, id) {
     ok: true,
     dataUrl: 'data:' + mime + ';base64,' + Utilities.base64Encode(bytes)
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Exportación a Google Docs con imágenes embebidas                    */
+/* ------------------------------------------------------------------ */
+
+var MINUTAS_DOC_TEMPLATE_PROPERTY = 'MINUTAS_DOC_TEMPLATE_ID';
+
+/**
+ * Ejecuta esta función desde el editor de Apps Script para crear y autorizar
+ * la plantilla inicial. El ID queda guardado en las propiedades del proyecto.
+ */
+function prepararPlantillaMinutasGoogleDocs() {
+  var archivo = obtenerPlantillaMinutasGoogleDocs_();
+  Logger.log('Plantilla de Google Docs: ' + archivo.getUrl());
+  return archivo.getUrl();
+}
+
+function obtenerPlantillaMinutasGoogleDocs_() {
+  var propiedades = PropertiesService.getScriptProperties();
+  var id = propiedades.getProperty(MINUTAS_DOC_TEMPLATE_PROPERTY);
+  if (id) {
+    var configurada = DriveApp.getFileById(id);
+    if (configurada.getMimeType() !== 'application/vnd.google-apps.document') {
+      throw new Error('La plantilla configurada no es un documento de Google Docs.');
+    }
+    return configurada;
+  }
+
+  var documento = DocumentApp.create('Plantilla de exportación de Minutas');
+  var cuerpo = documento.getBody();
+  cuerpo.clear();
+  cuerpo.appendParagraph('{{PROYECTO}}')
+    .setHeading(DocumentApp.ParagraphHeading.TITLE);
+  cuerpo.appendParagraph('Folio {{FOLIO}} · Exportado {{FECHA_EXPORTACION}}');
+  cuerpo.appendParagraph('{{SESIONES}}');
+  documento.saveAndClose();
+
+  id = documento.getId();
+  propiedades.setProperty(MINUTAS_DOC_TEMPLATE_PROPERTY, id);
+  return DriveApp.getFileById(id);
+}
+
+function exportarGoogleDoc_(solicitud) {
+  var slug = String(solicitud.slug || '').trim();
+  var ids = solicitud.sessionIds;
+  if (!slug || !Array.isArray(ids) || !ids.length || ids.length > 200) {
+    throw new Error('Selecciona de 1 a 200 minutas para exportar.');
+  }
+  var idsUnicos = {};
+  ids = ids.map(function (id) {
+    var limpio = String(id || '').trim();
+    if (!limpio || limpio.length > 200 || idsUnicos[limpio]) {
+      throw new Error('La lista de minutas seleccionadas no es válida.');
+    }
+    idsUnicos[limpio] = true;
+    return limpio;
+  });
+
+  var proyecto = proyecto_(slug);
+  if (!proyecto.ok) throw new Error(proyecto.error || 'Proyecto no encontrado.');
+  var todas = (proyecto.bitacora && proyecto.bitacora.sesiones) || [];
+  var sesiones = todas.filter(function (sesion) {
+    return idsUnicos[String(sesion.id || '')] === true;
+  });
+  if (sesiones.length !== ids.length) {
+    throw new Error('Una o más minutas ya no existen o no pertenecen a este proyecto. Actualiza la página e intenta de nuevo.');
+  }
+
+  var plantilla = obtenerPlantillaMinutasGoogleDocs_();
+  var nombre = nombreDocumentoMinutas_(proyecto.proyecto, sesiones.length);
+  var padresPlantilla = plantilla.getParents();
+  var carpetaSalida = padresPlantilla.hasNext() ? padresPlantilla.next() : null;
+  var salida = carpetaSalida
+    ? plantilla.makeCopy(nombre, carpetaSalida)
+    : plantilla.makeCopy(nombre);
+  try {
+    var documento = DocumentApp.openById(salida.getId());
+    var cuerpo = documento.getBody();
+    reemplazarMarcadorDoc_(cuerpo, '{{PROYECTO}}',
+      [proyecto.proyecto.hashtag, proyecto.proyecto.nombre].filter(Boolean).join(' '));
+    reemplazarMarcadorDoc_(cuerpo, '{{FOLIO}}', proyecto.proyecto.folio || '—');
+    reemplazarMarcadorDoc_(cuerpo, '{{FECHA_EXPORTACION}}',
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'));
+    var indice = retirarMarcadorSesionesDoc_(cuerpo);
+    sesiones.forEach(function (sesion, numero) {
+      if (numero) {
+        cuerpo.insertHorizontalRule(indice);
+        indice++;
+      }
+      indice = insertarSesionGoogleDoc_(cuerpo, indice, sesion, proyecto);
+    });
+    documento.saveAndClose();
+  } catch (error) {
+    salida.setTrashed(true);
+    throw new Error('No se pudo completar el documento de Google Docs. ' + error.message);
+  }
+
+  return {
+    ok: true,
+    documentUrl: salida.getUrl(),
+    templateUrl: plantilla.getUrl(),
+    documentName: nombre
+  };
+}
+
+function nombreDocumentoMinutas_(proyecto, cantidad) {
+  var base = [proyecto.folio, proyecto.nombre || proyecto.slug, 'Minutas']
+    .filter(Boolean).join(' - ');
+  base = base.replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim();
+  return (base + ' (' + cantidad + ')').slice(0, 180);
+}
+
+function escaparPatronDoc_(texto) {
+  return String(texto).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function reemplazarMarcadorDoc_(cuerpo, marcador, valor) {
+  var resultado = cuerpo.findText(escaparPatronDoc_(marcador));
+  if (!resultado) {
+    throw new Error('La plantilla debe incluir el marcador ' + marcador + '.');
+  }
+  var texto = resultado.getElement().asText();
+  var inicio = resultado.getStartOffset();
+  var fin = resultado.getEndOffsetInclusive();
+  texto.deleteText(inicio, fin);
+  texto.insertText(inicio, String(valor == null ? '' : valor));
+}
+
+function retirarMarcadorSesionesDoc_(cuerpo) {
+  var resultado = cuerpo.findText(escaparPatronDoc_('{{SESIONES}}'));
+  if (!resultado) {
+    throw new Error('La plantilla debe incluir el marcador {{SESIONES}} en un párrafo.');
+  }
+  var parrafo = resultado.getElement().getParent();
+  if (parrafo.getType() !== DocumentApp.ElementType.PARAGRAPH ||
+      parrafo.getParent().getType() !== DocumentApp.ElementType.BODY_SECTION ||
+      parrafo.getText().trim() !== '{{SESIONES}}') {
+    throw new Error('El marcador {{SESIONES}} debe estar solo en un párrafo del cuerpo de la plantilla.');
+  }
+  var indice = cuerpo.getChildIndex(parrafo);
+  parrafo.removeFromParent();
+  return indice;
+}
+
+function insertarParrafoMinuta_(cuerpo, indice, texto, encabezado) {
+  var parrafo = cuerpo.insertParagraph(indice, texto || '');
+  if (encabezado) parrafo.setHeading(encabezado);
+  return indice + 1;
+}
+
+function limpiarMarkdownMinuta_(texto) {
+  return String(texto || '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/_([^_]+)_/g, '$1');
+}
+
+function insertarTextoMinutaDoc_(cuerpo, indice, texto) {
+  var lineas = String(texto || '').split(/\r\n|\n|\r/);
+  lineas.forEach(function (linea) {
+    var contenido = linea.trim();
+    if (!contenido) return;
+    var titulo = /^(#{1,6})\s+(.+)$/.exec(contenido);
+    if (titulo) {
+      var niveles = [
+        DocumentApp.ParagraphHeading.HEADING1,
+        DocumentApp.ParagraphHeading.HEADING2,
+        DocumentApp.ParagraphHeading.HEADING3,
+        DocumentApp.ParagraphHeading.HEADING4,
+        DocumentApp.ParagraphHeading.HEADING5,
+        DocumentApp.ParagraphHeading.HEADING6
+      ];
+      indice = insertarParrafoMinuta_(cuerpo, indice,
+        limpiarMarkdownMinuta_(titulo[2]), niveles[titulo[1].length - 1]);
+      return;
+    }
+    var bullet = /^[-*]\s+(.+)$/.exec(contenido);
+    if (bullet) {
+      cuerpo.insertListItem(indice, limpiarMarkdownMinuta_(bullet[1]))
+        .setGlyphType(DocumentApp.GlyphType.BULLET);
+      indice++;
+      return;
+    }
+    indice = insertarParrafoMinuta_(cuerpo, indice, limpiarMarkdownMinuta_(contenido));
+  });
+  return indice;
+}
+
+function idEvidenciaMinuta_(evidencia, listado) {
+  var id = evidencia && (evidencia.id || evidencia.driveId);
+  if (!id && evidencia) id = idDriveDesdeUrl_(evidencia.url || evidencia.miniatura || evidencia.descarga);
+  if (!id && evidencia && evidencia.nombre) {
+    var archivo = (listado || []).filter(function (item) {
+      return item.nombre === evidencia.nombre;
+    })[0];
+    if (archivo) id = archivo.id || idDriveDesdeUrl_(archivo.url);
+  }
+  return String(id || '');
+}
+
+function insertarEvidenciasMinutaDoc_(cuerpo, indice, sesion, proyecto) {
+  var listado = proyecto.evidencias || [];
+  var evidencias = sesion.evidencias || [];
+  if (!evidencias.length) return indice;
+  indice = insertarParrafoMinuta_(cuerpo, indice, 'Evidencias',
+    DocumentApp.ParagraphHeading.HEADING3);
+
+  evidencias.forEach(function (evidencia) {
+    var id = idEvidenciaMinuta_(evidencia, listado);
+    var nombre = String(evidencia.nombre || evidencia.pie || 'Archivo');
+    if (!id) {
+      indice = insertarParrafoMinuta_(cuerpo, indice, nombre);
+      return;
+    }
+    if (!proyectoContieneEvidencia_(proyecto, id)) {
+      throw new Error('Una evidencia no pertenece al proyecto y no se puede insertar.');
+    }
+    var archivo = DriveApp.getFileById(id);
+    var mime = archivo.getMimeType() || '';
+    var pie = String(evidencia.pie || nombre);
+    if (mime.indexOf('image/') !== 0) {
+      indice = insertarParrafoMinuta_(cuerpo, indice, pie + ' — ' + nombre);
+      return;
+    }
+
+    var blob = archivo.getBlob();
+    if (!/^image\/(?:jpeg|png|gif)$/i.test(blob.getContentType() || '')) {
+      blob = archivo.getThumbnail();
+    }
+    if (!blob || !/^image\/(?:jpeg|png|gif)$/i.test(blob.getContentType() || '')) {
+      throw new Error('Drive no pudo preparar una imagen compatible para «' + nombre + '».');
+    }
+    var parrafoImagen = cuerpo.insertParagraph(indice, '');
+    var imagen = parrafoImagen.appendInlineImage(blob);
+    var ancho = imagen.getWidth();
+    var alto = imagen.getHeight();
+    if (ancho > 450 && alto > 0) {
+      imagen.setWidth(450);
+      imagen.setHeight(Math.round(alto * 450 / ancho));
+    }
+    indice++;
+    if (pie || nombre) indice = insertarParrafoMinuta_(cuerpo, indice, pie);
+  });
+  return indice;
+}
+
+function insertarSesionGoogleDoc_(cuerpo, indice, sesion, proyecto) {
+  indice = insertarParrafoMinuta_(cuerpo, indice,
+    sesion.titulo || '(Sin título)', DocumentApp.ParagraphHeading.HEADING1);
+  var metadatos = [
+    ['Proyecto', [proyecto.proyecto.hashtag, proyecto.proyecto.nombre].filter(Boolean).join(' ')],
+    ['Tipo', sesion.tipo || 'Minuta'],
+    ['Fecha', sesion.fecha || ''],
+    ['Sesión', sesion.numero_sesion == null ? '' : sesion.numero_sesion],
+    ['Duración', sesion.duracion || ''],
+    ['Lugar / medio', sesion.lugar_medio || ''],
+    ['Responsable', sesion.responsable_captura || '']
+  ];
+  metadatos.forEach(function (dato) {
+    if (dato[1] !== '') {
+      indice = insertarParrafoMinuta_(cuerpo, indice,
+        dato[0] + ': ' + String(dato[1]));
+    }
+  });
+  if (sesion.asistentes && sesion.asistentes.length) {
+    indice = insertarParrafoMinuta_(cuerpo, indice,
+      'Asistentes: ' + sesion.asistentes.join(', '));
+  }
+  indice = insertarTextoMinutaDoc_(cuerpo, indice, sesion.texto || '');
+
+  var acuerdos = sesion.acuerdos || [];
+  if (acuerdos.length) {
+    indice = insertarParrafoMinuta_(cuerpo, indice, 'Acuerdos',
+      DocumentApp.ParagraphHeading.HEADING3);
+    acuerdos.forEach(function (acuerdo) {
+      var texto = typeof acuerdo === 'string' ? acuerdo : (acuerdo.texto || '');
+      if (texto) {
+        cuerpo.insertListItem(indice, limpiarMarkdownMinuta_(texto))
+          .setGlyphType(DocumentApp.GlyphType.BULLET);
+        indice++;
+      }
+    });
+  }
+  return insertarEvidenciasMinutaDoc_(cuerpo, indice, sesion, proyecto);
 }
 
 /* ------------------------------------------------------------------ */
