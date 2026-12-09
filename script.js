@@ -3462,7 +3462,7 @@ const Admin = {
       sumHint.className = `small fw-semibold ms-2 ${errors.length ? "text-danger" : "text-body-secondary"}`;
       sumHint.textContent = [...errors, ...notes].join(" · ");
       saveBtn.disabled = errors.length > 0;
-      sealHelp.forEach((button, component) => {
+      sealHelp.forEach((component, button) => {
         const oldPopover = bootstrap.Popover.getInstance(button);
         if (oldPopover) oldPopover.dispose();
         UI.popover(button, "Participaciones / Sellos",
