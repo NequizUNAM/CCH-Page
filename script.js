@@ -1669,7 +1669,7 @@ const Student = {
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
           typeHint[comp.tipo] ? h("div", { class: "small text-body-secondary", text: typeHint[comp.tipo] }) : null,
           rawText ? h("div", { class: "small text-body-secondary", text: rawText }) : null),
-        h("td", { class: "text-body-secondary", text: isExtraCreditComponent(comp) ? "Puntos sobre final" : `${Fmt.num(comp.ponderacion)}% / ${Fmt.num(isEvaluated ? comp.ponderacion : 0)}%` }),
+        h("td", { class: "text-body-secondary", text: isExtraCreditComponent(comp) ? "Puntos sobre final" : `${Fmt.num(comp.ponderacion)}%` }),
         h("td", {}, Parts.gradeWithBonus(item, comp)));
     });
     const hasBonus = comps.some(c => course.items[c.id] && course.items[c.id].bonus > 0);
@@ -2505,9 +2505,9 @@ const Admin = {
         .map(s => {
           const cuenta = h("td", { class: "sticky-col cuenta-cell", text: s.cuenta });
           if (view === "grades") {
-            const siae = s.finalStrict === null || s.finalStrict === undefined
+            const siae = s.final === null || s.final === undefined
               ? ""
-              : s.finalStrict < 4.9 ? "NP" : Math.floor(s.finalStrict + 0.4 + 1e-9);
+              : s.final < 4.9 ? "NP" : Math.floor(s.final + 0.4 + 1e-9);
             return h("tr", {}, cuenta, Admin.nameCell(s),
               g.components.map(comp => gradeCell(s, comp)),
               h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
