@@ -1944,9 +1944,44 @@ const Admin = {
   evidence: null,
   captureMode: false,
   wired: false,
+  activeTab: "asistencia",
+  tabChangeAuthorized: null,
+  pendingTabChange: false,
+
+  pane(tab = Admin.activeTab) {
+    const pane = $(`adm-pane-${tab}`);
+    if (!pane) throw new Error(`No existe el panel de la pestaña "${tab}".`);
+    return pane;
+  },
+
+  content(tab = Admin.activeTab) {
+    return Admin.pane(tab).querySelector(".adm-content");
+  },
+
+  toolbar(content) {
+    const pane = content.closest(".adm-tab-pane");
+    if (!pane) throw new Error("No se encontró el panel de herramientas de la pestaña.");
+    return pane.querySelector(".adm-toolbar");
+  },
+
+  resetTabPanes() {
+    Admin.taskLoadToken = (Admin.taskLoadToken || 0) + 1;
+    Admin.evidenceLoadToken = (Admin.evidenceLoadToken || 0) + 1;
+    Admin.maintenanceLoadToken = (Admin.maintenanceLoadToken || 0) + 1;
+    $("adm-tab-content").querySelectorAll(".adm-tab-pane").forEach(pane => {
+      UI.disposePopovers(pane);
+      pane.dataset.loaded = "";
+      pane.querySelector(".adm-toolbar").replaceChildren();
+      pane.querySelector(".adm-content").replaceChildren();
+    });
+  },
 
   reset() {
-    Admin.boot = null; Admin.group = null; Admin.dirty = new Map(); Admin.compDraft = null; Admin.evidence = null;
+    Admin.boot = null; Admin.group = null; Admin.dirty = new Map(); Admin.compDraft = null; Admin.evidence = null; Admin.activeTab = "asistencia";
+    Admin.tabChangeAuthorized = null;
+    Admin.pendingTabChange = false;
+    Admin.tabChangeToken = (Admin.tabChangeToken || 0) + 1;
+    Admin.resetTabPanes();
     Admin.captureMode = false;
     // Cierra el panel del examen (tiene el token en memoria)
     Admin.examView = ""; Admin.exams = null;
@@ -2018,16 +2053,39 @@ const Admin = {
   async open() {
     App.show("view-admin");
     Admin.showView(Admin.examView || "");
+    Admin.activateTab(Prefs.get("admTab"));
     $("adm-banner").replaceChildren(...kids(Session.get("factory") ? h("div", { class: "alert alert-warning d-flex align-items-start gap-2 py-2 small", role: "alert" },
       icon("shield-exclamation"), h("span", {}, "Estás usando la contraseña de fábrica ", h("b", { class: "mono", text: "123456789" }),
         ". Cámbiala en Apps Script → ⚙️ Configuración del proyecto → Propiedades de la secuencia de comandos → ", h("b", { class: "mono", text: "CCH_ADMIN_PASSWORD" }), ".")) : null));
     if (!Admin.wired) {
       Admin.wired = true;
-      $("adm-tabs").addEventListener("click", async e => {
+      $("adm-tabs").addEventListener("show.bs.tab", e => {
         const btn = e.target.closest("[data-tab]");
-        if (!btn || !(await Admin.leaveCapture())) return;
-        Prefs.set("admTab", btn.dataset.tab);
-        Admin.renderTab();
+        if (!btn) return;
+        if (Admin.tabChangeAuthorized === btn) {
+          Admin.tabChangeAuthorized = null;
+          return;
+        }
+        e.preventDefault();
+        if (btn.dataset.tab === Admin.activeTab || Admin.pendingTabChange) return;
+        Admin.pendingTabChange = true;
+        const request = Admin.tabChangeToken = (Admin.tabChangeToken || 0) + 1;
+        Admin.leaveCapture().then(allowed => {
+          if (!allowed || request !== Admin.tabChangeToken) return;
+          Admin.tabChangeAuthorized = btn;
+          bootstrap.Tab.getOrCreateInstance(btn).show();
+        }).catch(error => {
+          if (request === Admin.tabChangeToken) UI.toast("danger", error.message);
+        }).finally(() => {
+          if (request === Admin.tabChangeToken) Admin.pendingTabChange = false;
+        });
+      });
+      $("adm-tabs").addEventListener("shown.bs.tab", e => {
+        const btn = e.target.closest("[data-tab]");
+        if (!btn) return;
+        Admin.activeTab = btn.dataset.tab;
+        Prefs.set("admTab", Admin.activeTab);
+        Admin.loadTab(Admin.activeTab);
       });
       $("adm-group").addEventListener("change", async e => {
         if (!(await Admin.leaveCapture())) { e.target.value = Admin.group ? Admin.group.group.id : ""; return; }
@@ -2054,7 +2112,7 @@ const Admin = {
       Admin.updateEvidenceBadge(Admin.boot.pendingEvidence);
       Admin.loadGroup();
     } else {
-      UI.loading($("adm-content"), "Cargando panel…");
+      UI.loading(Admin.content(), "Cargando panel…");
     }
     try {
       const fresh = await Api.call("adminBootstrap", {}, "admin");
@@ -2067,7 +2125,7 @@ const Admin = {
       }
       if (!cached) await Admin.loadGroup();
     } catch (error) {
-      if (error.code !== "AUTH" && !cached) $("adm-content").replaceChildren(UI.empty("wifi-off", error.message));
+      if (error.code !== "AUTH" && !cached) Admin.content().replaceChildren(UI.empty("wifi-off", error.message));
     }
   },
 
@@ -2093,6 +2151,7 @@ const Admin = {
     if (!(await Admin.leaveCapture())) return;
     Admin.dirty = new Map();
     Admin.compDraft = null;
+    Admin.resetTabPanes();
     if (!id) { Admin.group = null; Admin.renderTab(); return; }
     const token = (Admin._loadToken = (Admin._loadToken || 0) + 1);
     const cached = Cache.get("g:" + id);
@@ -2101,8 +2160,8 @@ const Admin = {
       Admin.renderStats(true);
       Admin.renderTab();
     } else {
-      UI.loading($("adm-content"));
-      $("adm-toolbar").replaceChildren();
+      UI.loading(Admin.content());
+      Admin.toolbar(Admin.content()).replaceChildren();
     }
     try {
       const fresh = await Api.call("groupData", { idCurso: id }, "admin");
@@ -2116,7 +2175,7 @@ const Admin = {
       if (busy) UI.toast("info", "Hay datos más recientes; se mostrarán al recargar.");
       else Admin.renderTab();
     } catch (error) {
-      if (error.code !== "AUTH" && !cached) $("adm-content").replaceChildren(UI.empty("exclamation-octagon", error.message));
+      if (error.code !== "AUTH" && !cached) Admin.content().replaceChildren(UI.empty("exclamation-octagon", error.message));
     }
   },
 
@@ -2192,18 +2251,48 @@ const Admin = {
     ));
   },
 
-  renderTab() {
-    let tab = Prefs.get("admTab");
+  activateTab(tab) {
+    tab = tab === "captura" ? "asistencia" : tab;
+    if (!tab || !$(`adm-tab-${tab}`)) tab = "asistencia";
+    Admin.activeTab = tab;
+    Prefs.set("admTab", tab);
+    const button = $(`adm-tab-${tab}`);
+    if (!button.classList.contains("active")) {
+      Admin.tabChangeAuthorized = button;
+      bootstrap.Tab.getOrCreateInstance(button).show();
+    }
+    Admin.loadTab(tab);
+  },
+
+  loadTab(tab) {
+    const pane = Admin.pane(tab);
+    if (pane.dataset.loaded === "true") return;
+    Admin.renderTab(tab);
+  },
+
+  refreshTab(tab) {
+    const pane = Admin.pane(tab);
+    pane.dataset.loaded = "";
+    Admin.renderTab(tab);
+  },
+
+  renderTab(tab = null) {
+    const isActiveTab = !tab || tab === Admin.activeTab;
+    tab = tab || Prefs.get("admTab");
     if (tab === "captura") {
       Admin.captureMode = true;
       Prefs.set("admTab", "asistencia");
       tab = "asistencia";
     }
+    if (!tab || !$(`adm-tab-${tab}`)) tab = "asistencia";
+    if (isActiveTab) Admin.activeTab = tab;
     if (tab !== "asistencia") Admin.captureMode = false;
-    $("adm-tabs").querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-    UI.disposePopovers(document.body);
-    $("adm-toolbar").replaceChildren();
-    const content = $("adm-content");
+    const pane = Admin.pane(tab);
+    UI.disposePopovers(pane);
+    const toolbar = Admin.toolbar(Admin.content(tab));
+    toolbar.replaceChildren();
+    const content = Admin.content(tab);
+    pane.dataset.loaded = "true";
 
     // Al re-renderizar por un refresco en segundo plano no se pierde el lugar:
     // se guarda el desplazamiento de cada tabla y se restaura después.
@@ -2494,7 +2583,7 @@ const Admin = {
     }, icon("three-dots", "me-1"), "Más opciones");
     refreshCapture();
 
-    $("adm-toolbar").replaceChildren(h("div", { class: "vstack gap-2" },
+    Admin.toolbar(content).replaceChildren(h("div", { class: "vstack gap-2" },
       h("div", { class: "d-flex flex-wrap align-items-center gap-2" },
         Admin.searchBox("Buscar cuenta o nombre…", draw, Admin._attQuery || ""),
         h("div", { class: "btn-group", role: "group", "aria-label": "Vista de la tabla" },
@@ -3028,7 +3117,7 @@ const Admin = {
     if (mobile) {
       // Celular: tarjetas a todo el ancho y barra fija abajo con el contador y Guardar
       dateInput.style.width = "100%";
-      $("adm-toolbar").replaceChildren(h("div", { class: "vstack gap-2" },
+      Admin.toolbar(content).replaceChildren(h("div", { class: "vstack gap-2" },
         h("div", { class: "d-flex gap-2" }, h("div", { class: "flex-grow-1" }, dateInput), allPresent),
         Admin.searchBox("Buscar alumno…", draw)));
       content.replaceChildren(...kids(
@@ -3038,7 +3127,7 @@ const Admin = {
       return;
     }
 
-    $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-2" },
+    Admin.toolbar(content).replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-2" },
       dateInput, Admin.searchBox("Buscar…", draw), allPresent, counter,
       h("div", { class: "ms-auto" }, saveBtn)));
 
@@ -3295,7 +3384,9 @@ const Admin = {
   },
 
   async saveCapture(button) {
-    const invalid = document.querySelectorAll("#adm-content .grade-input.is-invalid");
+    const pane = button.closest(".adm-tab-pane");
+    const content = pane ? pane.querySelector(".adm-content") : Admin.content();
+    const invalid = content.querySelectorAll(".grade-input.is-invalid");
     if (invalid.length) {
       invalid[0].focus();
       return UI.toast("warning", `Hay ${invalid.length} valor(es) fuera de escala (en rojo). Corrígelos antes de guardar.`);
@@ -3317,6 +3408,9 @@ const Admin = {
   /* ---------------- Pestaña: Ponderaciones ---------------- */
   tabWeights(content, opts = {}) {
     const g = Admin.group;
+    const appliedWeights = g.components.length
+      ? g.components.map(c => `${c.nombre}: ${Fmt.num(c.ponderacion)}%${isExtraCreditComponent(c) ? " extra" : ""}`).join(" · ")
+      : "Ninguna guardada";
     const fresh = () => g.components.map(c => ({ id: c.id, nombre: c.nombre, tipo: componentRubricType(c), ponderacion: c.ponderacion, maximo: c.maximo, fuente: c.fuente || "" }));
     // En la pestaña el borrador sobrevive al cambiar de pestaña; en el modal siempre parte de lo guardado
     if (!opts.modal && !Admin.compDraft) Admin.compDraft = fresh();
@@ -3471,7 +3565,8 @@ const Admin = {
       h("div", { class: "card card-soft mb-3" }, h("div", { class: "card-body" },
         h("div", { class: "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2" },
           h("h2", { class: "h6 mb-0" }, `Forma de evaluación · ${g.group.label}`),
-          h("span", { class: "small" }, "Suma: ", sumText, sumHint)),
+          h("span", { class: "small" }, "Suma en edición: ", sumText, sumHint)),
+        h("div", { class: "small text-body-secondary mb-2" }, "Ponderaciones actualmente aplicadas: ", appliedWeights),
         h("div", { class: "progress weight-bar mb-2", role: "progressbar", "aria-label": "Suma de ponderaciones" }, sumBar),
         h("details", { class: "small text-body-secondary mb-0" },
           h("summary", { class: "fw-semibold", text: "Ver detalle de la evaluación" }),
@@ -3507,7 +3602,7 @@ const Admin = {
       onclick: () => { Prefs.set("projView", v); Admin.renderTab(); }
     }, icon(iconName, "me-1"), label);
     const mobile = Mobile.is();
-    $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap gap-2" },
+    Admin.toolbar(content).replaceChildren(h("div", { class: "d-flex flex-wrap gap-2" },
       h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Admin.editProject(null) }, icon("plus-lg", "me-1"), "Nuevo proyecto"),
       h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"))));
 
@@ -3965,7 +4060,7 @@ const Admin = {
         }, "admin"));
         UI.toast("success", result.message);
         modal.close();
-        if (Prefs.get("admTab") === "tareas") Admin.renderTab();
+        if (Admin.pane("tareas").dataset.loaded === "true") Admin.refreshTab("tareas");
       } catch (error) {
         if (error.code !== "AUTH") UI.toast("danger", error.message);
       }
@@ -4032,12 +4127,12 @@ const Admin = {
       disabled: true,
       onclick: () => Admin.taskLibrary(tasks)
     }, icon("archive", "me-1"), "Biblioteca");
-    $("adm-toolbar").replaceChildren(newTask, library);
+    Admin.toolbar(content).replaceChildren(newTask, library);
 
     UI.loading(content, "Cargando tareas…");
     try {
       const result = await Api.call("listTasks", {}, "admin");
-      if (request !== Admin.taskLoadToken || Prefs.get("admTab") !== "tareas") return;
+      if (request !== Admin.taskLoadToken) return;
       tasks = result.tasks || [];
       library.disabled = !tasks.length;
       library.replaceChildren(icon("archive", "me-1"), `Biblioteca${tasks.length ? ` (${tasks.length})` : ""}`);
@@ -4107,18 +4202,26 @@ const Admin = {
   },
 
   async tabEvidence(content) {
+    const renderToken = Admin.evidenceLoadToken = (Admin.evidenceLoadToken || 0) + 1;
     const estado = h("select", { class: "form-select form-select-sm w-auto", "aria-label": "Estado" },
       [["Pendiente", "Pendientes"], ["Aplicada", "Aplicadas"], ["Rechazada", "Rechazadas"], ["", "Todas"]].map(([v, t]) => h("option", { value: v, selected: Prefs.get("evFilter") === v, text: t })));
     const onlyGroup = h("input", { class: "form-check-input", type: "checkbox", id: "ev-only-group" });
 
     const load = async () => {
+      const request = Admin.evidenceRequestToken = (Admin.evidenceRequestToken || 0) + 1;
       Prefs.set("evFilter", estado.value);
       UI.loading(content);
       try {
-        Admin.evidence = await Api.call("listEvidence", { estado: estado.value, idCurso: onlyGroup.checked && Admin.group ? Admin.group.group.id : "" }, "admin");
+        const result = await Api.call("listEvidence", { estado: estado.value, idCurso: onlyGroup.checked && Admin.group ? Admin.group.group.id : "" }, "admin");
+        if (renderToken !== Admin.evidenceLoadToken || request !== Admin.evidenceRequestToken) return;
+        Admin.evidence = result;
         if (estado.value === "Pendiente") Admin.updateEvidenceBadge(Admin.evidence.items.length);
         Admin.drawEvidence(content);
-      } catch (error) { if (error.code !== "AUTH") content.replaceChildren(UI.empty("wifi-off", error.message)); }
+      } catch (error) {
+        if (renderToken === Admin.evidenceLoadToken && request === Admin.evidenceRequestToken && error.code !== "AUTH") {
+          content.replaceChildren(UI.empty("wifi-off", error.message));
+        }
+      }
     };
     estado.addEventListener("change", load);
     onlyGroup.addEventListener("change", load);
@@ -4130,7 +4233,7 @@ const Admin = {
       dataset: { v }
     }, icon(iconName, "me-1"), label);
     const viewBtns = h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"));
-    $("adm-toolbar").replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-3" }, estado,
+    Admin.toolbar(content).replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-3" }, estado,
       h("div", { class: "form-check mb-0" }, onlyGroup, h("label", { class: "form-check-label small", for: "ev-only-group", text: "Solo el grupo seleccionado" })),
       viewBtns));
     await load();
@@ -4149,7 +4252,7 @@ const Admin = {
         const r = await UI.busy(btn, () => Api.call("reviewEvidence", { id: ev.id, estado, puntos: points.value, componentId: comp.value, nota: note.value }, "admin"));
         UI.toast("success", r.message);
         if (onDone) onDone();
-        Admin.tabEvidence($("adm-content"));
+        Admin.tabEvidence(Admin.content("evidencias"));
         if (Admin.group && ev.idCurso === Admin.group.group.id) Admin.group = await Api.call("groupData", { idCurso: ev.idCurso }, "admin");
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     };
@@ -4166,7 +4269,7 @@ const Admin = {
         const result = await UI.busy(remove, () => Api.call("deleteEvidence", { id: ev.id }, "admin"));
         UI.toast("success", result.message);
         if (onDone) onDone();
-        Admin.tabEvidence($("adm-content"));
+        Admin.tabEvidence(Admin.content("evidencias"));
         if (Admin.group && ev.idCurso === Admin.group.group.id) Admin.loadGroup();
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     });
@@ -4533,7 +4636,7 @@ const Admin = {
           UI.toast("success", r.message);
           Admin.boot = await Api.call("adminBootstrap", {}, "admin");
           Admin.renderGroupSelect();
-          Admin.renderTab();
+          Admin.refreshTab("grupos");
         } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
       });
       return h("tr", {},
@@ -4566,7 +4669,7 @@ const Admin = {
           UI.toast("success", `${r.message}\n${r.sheetName}`);
           m.close();
           Admin.boot = await Api.call("adminBootstrap", {}, "admin");
-          Admin.renderTab();
+          Admin.refreshTab("grupos");
         } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
       });
     });
@@ -4658,12 +4761,22 @@ const Admin = {
 
   /* ---------------- Pestaña: Mantenimiento ---------------- */
   async tabMaintenance(content) {
+    const request = Admin.maintenanceLoadToken = (Admin.maintenanceLoadToken || 0) + 1;
     UI.loading(content, "Leyendo hojas y respaldos…");
     let info;
     try { info = await Api.call("maintenanceInfo", {}, "admin"); }
-    catch (error) { if (error.code !== "AUTH") content.replaceChildren(UI.empty("wifi-off", error.message)); return; }
+    catch (error) {
+      if (request === Admin.maintenanceLoadToken && error.code !== "AUTH") content.replaceChildren(UI.empty("wifi-off", error.message));
+      return;
+    }
+    if (request !== Admin.maintenanceLoadToken) return;
 
-    const reloadAll = async () => { Admin.boot = null; await Admin.loadBoot(); Prefs.set("admTab", "mantenimiento"); Admin.renderTab(); };
+    const reloadAll = async () => {
+      Admin.boot = null;
+      await Admin.loadBoot();
+      Admin.activateTab("mantenimiento");
+      Admin.refreshTab("mantenimiento");
+    };
     const sizeText = b => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
     const fileLinks = f => h("span", { class: "d-inline-flex gap-1" },
       h("a", { class: "btn btn-sm btn-outline-secondary", href: f.url, target: "_blank", rel: "noopener noreferrer" }, icon("google", "me-1"), "Drive"),
