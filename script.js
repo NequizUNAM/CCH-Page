@@ -2505,11 +2505,13 @@ const Admin = {
         .map(s => {
           const cuenta = h("td", { class: "sticky-col cuenta-cell", text: s.cuenta });
           if (view === "grades") {
+            const siae = s.finalStrict === null || s.finalStrict === undefined
+              ? ""
+              : s.finalStrict < 4.9 ? "NP" : Math.floor(s.finalStrict + 0.4 + 1e-9);
             return h("tr", {}, cuenta, Admin.nameCell(s),
               g.components.map(comp => gradeCell(s, comp)),
               h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
-              h("td", { class: "text-body-secondary sticky-right cap-strict", text: Fmt.grade(s.finalStrict) }),
-              h("td", { class: "fw-semibold sticky-right cap-entera", text: s.entero ?? "" }));
+              h("td", { class: `fw-semibold sticky-right cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
           }
           Parts.applyFaltas(cuenta, s.counts && s.counts.falta);
           const r = Parts.risk(s);
@@ -2527,7 +2529,7 @@ const Admin = {
             reportCells,
             standaloneComponents.map(comp => gradeCell(s, comp)));
         });
-      const colspan = view === "grades" ? 5 + g.components.length : 6 + dateCols.length + otherCols.length + standaloneComponents.length;
+      const colspan = view === "grades" ? 4 + g.components.length : 6 + dateCols.length + otherCols.length + standaloneComponents.length;
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
     };
 
@@ -2615,8 +2617,7 @@ const Admin = {
       ? h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
         g.components.map(componentTh),
         th("Calificación", true, "sticky-right cap-final", "Promedio actual de los componentes evaluados"),
-        th("Estricta", true, "sticky-right cap-strict", "Lo no evaluado cuenta 0"),
-        th("SIAE", true, "sticky-right cap-entera", "Calificación entera; quita decimales sin redondear"))
+        th("SIAE", true, "sticky-right cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
       : h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
         th("⚠", true, "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
         th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
