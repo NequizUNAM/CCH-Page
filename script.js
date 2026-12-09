@@ -2504,10 +2504,10 @@ const Admin = {
         .filter(s => (!q || s.cuenta.includes(q) || Fmt.normalize(s.nombre).includes(q)) && matchFilter(s))
         .map(s => {
           const cuenta = h("td", { class: "sticky-col cuenta-cell", text: s.cuenta });
+          const siae = s.final === null || s.final === undefined
+            ? ""
+            : s.final < 4.9 ? "NP" : Math.floor(s.final + 0.4 + 1e-9);
           if (view === "grades") {
-            const siae = s.final === null || s.final === undefined
-              ? ""
-              : s.final < 4.9 ? "NP" : Math.floor(s.final + 0.4 + 1e-9);
             return h("tr", {}, cuenta, Admin.nameCell(s),
               g.components.map(comp => gradeCell(s, comp)),
               h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
@@ -2527,9 +2527,11 @@ const Admin = {
             h("td", { class: "text-body-secondary", text: r.pct === null ? "" : `${r.pct}%` }),
             dateCols.map(x => Parts.statusCell(s.statuses[x.i], x.d.label)),
             reportCells,
-            standaloneComponents.map(comp => gradeCell(s, comp)));
+            standaloneComponents.map(comp => gradeCell(s, comp)),
+            h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
+            h("td", { class: `fw-semibold sticky-right cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
         });
-      const colspan = view === "grades" ? 4 + g.components.length : 6 + dateCols.length + otherCols.length + standaloneComponents.length;
+      const colspan = view === "grades" ? 4 + g.components.length : 8 + dateCols.length + otherCols.length + standaloneComponents.length;
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
     };
 
@@ -2623,7 +2625,9 @@ const Admin = {
         th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
         dateCols.map(x => th(x.d.label, x.d.visible)),
         otherCols.map(x => linkTh(x.o.label, x.o.visible)),
-        standaloneComponents.map(componentTh)));
+        standaloneComponents.map(componentTh),
+        th("Calificación", true, "sticky-right cap-final", "Promedio actual de los componentes evaluados"),
+        th("SIAE", true, "sticky-right cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6")));
     draw();
     content.replaceChildren(h("div", { class: "table-wrap" }, table));
   },
