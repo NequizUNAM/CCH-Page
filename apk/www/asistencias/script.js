@@ -12,8 +12,9 @@
 const CONFIG = {
   // URL del Web App para la página web. En el APK se solicita si no hay una URL válida guardada.
   API_URL: "",
-  VERSION: "7.4",
+  VERSION: "7.6",
   REQUEST_TIMEOUT_MS: 45000,
+  SYNC_TIMEOUT_MS: 330000,
   UPLOAD_CHUNK_TIMEOUT_MS: 90000,
   SEARCH_DEBOUNCE_MS: 200,
   RISK_THRESHOLD: 6,        // calificación menor a esto = en riesgo
@@ -205,11 +206,16 @@ function isParticipationComponent(c) {
   return !!c && (c.tipo === "participaciones" || (c.tipo === "manual" && /sello|particip/.test(Fmt.normalize(c.nombre))));
 }
 
+function isTaskComponent(c) {
+  return !!c && (c.tipo === "tareas" || (c.tipo === "manual" && Fmt.normalize(c.nombre) === "tareas"));
+}
+
 function isGradeInputComponent(c) {
-  return !!c && (["manual", "participaciones", "puntos_adicionales"].includes(c.tipo) || isExtraCreditComponent(c) || isParticipationComponent(c));
+  return !!c && (["manual", "tareas", "participaciones", "puntos_adicionales"].includes(c.tipo) || isExtraCreditComponent(c) || isParticipationComponent(c));
 }
 
 function componentRubricType(c) {
+  if (isTaskComponent(c)) return "tareas";
   if (c && c.tipo === "manual" && isParticipationComponent(c)) return "participaciones";
   if (c && c.tipo === "manual" && isExtraCreditComponent(c)) return "puntos_adicionales";
   return c ? c.tipo : "manual";
@@ -300,7 +306,8 @@ const Api = {
       : undefined;
 
     const controller = new AbortController();
-    const timeoutMs = action === "uploadEvidenceChunk" ? CONFIG.UPLOAD_CHUNK_TIMEOUT_MS : CONFIG.REQUEST_TIMEOUT_MS;
+    const timeoutMs = action === "uploadEvidenceChunk" ? CONFIG.UPLOAD_CHUNK_TIMEOUT_MS
+      : action === "syncAllAttendance" ? CONFIG.SYNC_TIMEOUT_MS : CONFIG.REQUEST_TIMEOUT_MS;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     let response;
@@ -1145,7 +1152,7 @@ const Cache = {
     if (Array.isArray(p.marks)) p.marks.forEach(m => m && m.cuenta && Cache.clear("p:" + m.cuenta));
     if (p.cuenta) Cache.clear("p:" + p.cuenta);
     // Escrituras que cambian la lista de grupos o los conteos del boot
-    const BOOT_ACTIONS = new Set(["addStudent", "removeStudent", "saveGroup", "createGroup", "createReportSheet", "saveLinks", "factoryReset", "backupCycles", "clearTable", "setupStructure", "setCurrentCycle"]);
+    const BOOT_ACTIONS = new Set(["addStudent", "removeStudent", "saveGroup", "createGroup", "createReportSheet", "syncAllAttendance", "saveLinks", "factoryReset", "backupCycles", "clearTable", "setupStructure", "setCurrentCycle"]);
     if (BOOT_ACTIONS.has(action)) { Cache.clear("boot"); Cache.clear("g:"); Cache.clear("p:"); return; }
     if (action === "deleteComment") { Cache.clear("p:"); return; }
     if (action === "saveColumns" || action === "addReportColumn" || action === "deleteReportColumn" || action === "saveComponents") {
@@ -2530,14 +2537,14 @@ const Admin = {
   },
 
   async sync() {
-    const g = Admin.group;
-    if (!g || !g.group.sheet) return UI.toast("warning", "Este grupo no tiene hoja Reporte_ ligada (pestaña Grupos).");
     if (!(await Admin.leaveCapture())) return;
     Admin.renderTab();
+    const request = UI.busy($("adm-sync"), () => Api.call("syncAllAttendance", {}, "admin"));
+    UI.toast("info", "Iniciando la sincronización de todos los grupos. Puedes seguir navegando; las escrituras posteriores quedarán en cola.", 8000);
     try {
-      const r = await UI.busy($("adm-sync"), () => Api.call("syncAttendance", { sheetName: g.group.sheet }, "admin"));
-      UI.toast("success", r.message, 9000);
-      Admin.loadGroup();
+      const r = await request;
+      UI.toast(r.errors && r.errors.length ? "warning" : "success", r.message, 12000);
+      if (Admin.group) Admin.loadGroup();
     } catch (error) {
       if (error.code !== "AUTH") UI.toast("danger", error.message);
     }
@@ -2852,9 +2859,9 @@ const Admin = {
     tableHead.replaceChildren(view === "grades"
       ? h("tr", {}, th("Alumno", true, "text-start apk-matrix-student-head"),
         g.components.map(componentTh),
-        th("Final", true, "cap-final"),
+        th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
         th("Estricta", true, "cap-strict", "Lo no evaluado cuenta 0"),
-        th("Entera", true, "cap-entera", "Suma de porcentajes sin redondear"))
+        th("SIAE", true, "cap-entera", "Calificación entera; quita decimales sin redondear"))
       : h("tr", {}, th("Alumno", true, "text-start apk-matrix-student-head"),
         th("⚠", true, "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
         th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
@@ -2890,10 +2897,11 @@ const Admin = {
         const file = e.target.files[0];
         e.target.value = "";
         if (!file) return;
-        $("modal-generic").addEventListener("hidden.bs.modal", () => Admin.importGrades(file), { once: true });
+        $("modal-generic").addEventListener("hidden.bs.modal", () => Admin.importGroupTemplate(file), { once: true });
         modal.close();
       }
     });
+    const hasStudents = Admin.group.students.length > 0;
     const importOption = h("label", { class: "btn btn-outline-secondary w-100 text-start p-3" },
       h("span", { class: "d-flex align-items-start gap-3" }, icon("file-earmark-arrow-up", "fs-5"),
         h("span", {}, h("span", { class: "d-block fw-semibold", text: "Importar plantilla Excel" }),
@@ -2903,7 +2911,9 @@ const Admin = {
       title: [icon("box-arrow-up", "me-2"), `Exportar · ${Admin.group.group.label}`],
       body: h("div", { class: "vstack gap-2" },
         option("send-check", "Exportar a PSI", "Preparar las sugerencias del grupo para PSI.", () => Admin.psiModal(), "btn-outline-success"),
-        option("file-earmark-spreadsheet", "Plantilla Excel", "Descargar o capturar calificaciones por alumno.", () => Admin.gradesTemplate()),
+        option("file-earmark-spreadsheet", hasStudents ? "Plantilla de calificaciones" : "Plantilla para alumnos",
+          hasStudents ? "Descargar la plantilla de calificaciones del grupo." : "Descargar la plantilla para inscribir alumnos.",
+          () => Admin.groupTemplate()),
         importOption,
         option("table", "Reporte del grupo · Excel", "Exportar la estructura completa de Reporte_, con grupo, materia y fecha.", () => Admin.exportGroup(),
           "btn-outline-primary", !Admin.group.attendance)
@@ -3390,7 +3400,139 @@ const Admin = {
     ));
   },
 
-  /** Excel con Cuenta, Nombre y una columna por componente manual (vacíos en amarillo). */
+  groupTemplate() {
+    if (!Admin.group.students.length) return Admin.studentsTemplate();
+    return Admin.gradesTemplate();
+  },
+
+  async importGroupTemplate(file) {
+    if (!Admin.group.students.length) return Admin.importStudents(file);
+    return Admin.importGrades(file);
+  },
+
+  /** Plantilla para inscribir alumnos únicamente en el grupo activo. */
+  studentsTemplate() {
+    const g = Admin.group;
+    const statuses = (g.statuses || []).map(x => `${x.value || "(vacío)"} = ${x.label}`).join(" · ");
+    const rows = [
+      ["Cuenta", "Nombre", "Correo", "Estado"].map(v => ({ v, s: "head" })),
+      ["", "", "", ""]
+    ];
+    const instructions = [
+      [{ v: "Plantilla para importar alumnos", s: "head" }],
+      [`Grupo de destino: ${g.group.label}`],
+      ["La importación se aplicará exclusivamente al grupo activo al momento de cargar el archivo."],
+      ["Completa una fila por alumno en la hoja Alumnos. Cuenta y Nombre son obligatorios; Correo y Estado son opcionales."],
+      ["Cuenta debe contener solo dígitos. No dupliques cuentas dentro del archivo."],
+      [`Estados admitidos: ${statuses || "sin opciones configuradas"}. Usa el valor de Estado; deja la celda vacía para Regular.`],
+      ["Máximo 100 alumnos por importación; si son más, divide la lista en varios archivos."],
+      ["La hoja Instrucciones no se importa. Guarda como .xlsx y usa General → Exportar → Importar plantilla Excel."]
+    ];
+    Xlsx.download(Xlsx.write([
+      { name: "Alumnos", rows, widths: [18, 38, 38, 20], header: true },
+      { name: "Instrucciones", rows: instructions, widths: [110] }
+    ]), `Plantilla_alumnos_${Fmt.normalize(g.group.label).replace(/[^a-z0-9]+/g, "_")}.xlsx`);
+  },
+
+  /** Valida una plantilla y pide confirmación antes de inscribir en el grupo activo. */
+  async importStudents(file) {
+    const g = Admin.group;
+    let sheets;
+    try { sheets = await Xlsx.read(file); }
+    catch (error) { return UI.toast("danger", error.message); }
+
+    const key = value => Fmt.normalize(value).replace(/[\s_\-.]+/g, "");
+    const sheet = sheets.find(x => key(x.name) === "alumnos") ||
+      sheets.find(x => !/instrucciones/i.test(x.name)) || sheets[0];
+    if (!sheet) return UI.toast("danger", "El archivo no contiene una hoja de alumnos.");
+    const header = (sheet.rows[0] || []).map(value => String(value ?? ""));
+    const iCuenta = header.findIndex(value => key(value) === "cuenta");
+    const iNombre = header.findIndex(value => key(value) === "nombre");
+    const iCorreo = header.findIndex(value => key(value) === "correo" || key(value) === "email");
+    const iEstado = header.findIndex(value => key(value) === "estado" || key(value) === "status");
+    if (iCuenta === -1 || iNombre === -1 || iCorreo === -1 || iEstado === -1) {
+      return UI.toast("danger", `La hoja «${sheet.name}» no parece una plantilla de alumnos. Se requieren las columnas Cuenta, Nombre, Correo y Estado.`);
+    }
+
+    const statuses = g.statuses || [];
+    const statusFor = raw => {
+      const value = String(raw ?? "").trim();
+      if (!value) return "";
+      const match = statuses.find(item =>
+        key(item.value) === key(value) || key(item.label) === key(value));
+      return match ? match.value : null;
+    };
+    const seen = new Set();
+    const students = [];
+    const issues = [];
+    sheet.rows.slice(1).forEach((row, index) => {
+      const line = index + 2;
+      const rawAccount = row[iCuenta];
+      const rawName = row[iNombre];
+      const rawEmail = row[iCorreo];
+      const rawStatus = row[iEstado];
+      if ([rawAccount, rawName, rawEmail, rawStatus].every(value => value === "" || value === null || value === undefined)) return;
+      const account = String(rawAccount ?? "").trim().replace(/[\s,]/g, "").replace(/\.0+$/, "");
+      const name = String(rawName ?? "").trim();
+      const email = String(rawEmail ?? "").trim();
+      const status = statusFor(rawStatus);
+      const errors = [];
+      if (!/^\d+$/.test(account)) errors.push("Cuenta debe contener solo dígitos");
+      if (!name) errors.push("falta Nombre");
+      if (account && seen.has(account)) errors.push("Cuenta duplicada en el archivo");
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push("Correo no válido");
+      if (status === null) errors.push("Estado no reconocido");
+      if (errors.length) {
+        issues.push(`Fila ${line}: ${errors.join(", ")}`);
+        return;
+      }
+      seen.add(account);
+      students.push({ cuenta: account, nombre: name, email, status, fila: line });
+    });
+
+    if (students.length > 100) {
+      return UI.toast("warning", "Importa hasta 100 alumnos por archivo para asegurar un resultado verificable.");
+    }
+    if (!students.length) {
+      return UI.toast("warning", issues.length
+        ? `No hay filas válidas. ${issues.slice(0, 5).join("; ")}`
+        : "La hoja no contiene alumnos para importar.");
+    }
+
+    const ok = h("button", { class: "btn btn-primary", type: "button" },
+      icon("file-earmark-arrow-up", "me-1"), `Inscribir ${students.length}`);
+    const preview = UI.modal({
+      title: [icon("people", "me-2"), "Importar alumnos"],
+      body: h("div", { class: "small" },
+        h("p", {}, "Grupo de destino: ", h("strong", { text: g.group.label })),
+        h("p", {}, `Se procesarán ${students.length} fila(s) válidas de la hoja «${sheet.name}».`),
+        issues.length ? h("div", { class: "alert alert-warning py-2" },
+          h("p", { class: "mb-1", text: `${issues.length} fila(s) se omitirán por errores:` }),
+          h("ul", { class: "mb-0" }, ...issues.slice(0, 8).map(issue => h("li", { text: issue }))),
+          issues.length > 8 ? h("p", { class: "mb-0 mt-1", text: `y ${issues.length - 8} más.` }) : null) : null,
+        h("div", { class: "alert alert-light border mb-0" },
+          "Las filas válidas se inscribirán en Students y, si el grupo tiene Reporte_, también se agregarán ahí.")
+      ),
+      footer: [h("button", { class: "btn btn-secondary", type: "button", "data-bs-dismiss": "modal", text: "Cancelar" }), ok]
+    });
+    ok.addEventListener("click", async () => {
+      try {
+        const result = await UI.busy(ok, () => Api.call("addStudents", {
+          idCurso: g.group.id, students
+        }, "admin"));
+        const failures = result.errors || [];
+        UI.toast(failures.length ? "warning" : "success",
+          result.message + (failures.length ? "\n" + failures.slice(0, 8).map(x => `Fila ${x.row}: ${x.error}`).join("\n") : ""),
+          10000);
+        preview.close();
+        if (result.imported) Admin.loadGroup();
+      } catch (error) {
+        if (error.code !== "AUTH") UI.toast("danger", error.message);
+      }
+    });
+  },
+
+  /** Excel con Cuenta, Nombre y una columna por componente calificable. */
   gradesTemplate() {
     const g = Admin.group;
     const comps = g.components.filter(c => isGradeInputComponent(c) || c.tipo === "examen");
@@ -3401,52 +3543,80 @@ const Admin = {
       return it && it.base !== null && it.base !== undefined ? it.base : { v: "", s: "miss" };
     })));
     const help = [
-      [{ v: "Cómo usar esta plantilla", s: "head" }],
-      ["1. Llena las celdas amarillas (faltantes). Puedes corregir las demás."],
-      ["2. No cambies la columna Cuenta ni los títulos de los componentes."],
-      ["3. Escala: " + comps.map(c => `${c.nombre} 0–${c.maximo}`).join(" · ")],
-      ["4. En la web: Asistencia → Exportar → Importar plantilla Excel. Las celdas vacías no borran nada."]
+      [{ v: "Plantilla de calificaciones", s: "head" }],
+      [`Grupo de destino: ${g.group.label}`],
+      ["1. Completa o corrige las calificaciones; las celdas vacías no borran datos."],
+      ["2. No cambies Cuenta ni los encabezados de los componentes."],
+      ["3. Escala: " + comps.map(c => isTaskComponent(c)
+        ? `${c.nombre}: 0–${c.maximo} puntos (${c.maximo / 10} tareas × 10)`
+        : `${c.nombre}: 0–${c.maximo}`).join(" · ")],
+      ["4. La importación solo actualiza cuentas que ya están inscritas en este grupo; las demás se omiten."],
+      ["5. En General → Exportar → Importar plantilla Excel. No cambies el formato .xlsx."]
     ];
     Xlsx.download(Xlsx.write([
       { name: g.group.label, rows: [header].concat(rows), widths: [13, 42].concat(comps.map(() => 13)), header: true },
       { name: "Instrucciones", rows: help, widths: [90] }
-    ]), `Calificaciones_${Fmt.normalize(g.group.label).replace(/[^a-z0-9]+/g, "_")}.xlsx`);
+    ]), `Plantilla_calificaciones_${Fmt.normalize(g.group.label).replace(/[^a-z0-9]+/g, "_")}.xlsx`);
   },
 
   /** Lee el Excel, empata por Cuenta y por nombre de componente, muestra resumen y guarda. */
   async importGrades(file) {
     const g = Admin.group;
+    if (!g.students.length) return UI.toast("warning", "Este grupo todavía no tiene alumnos. Inscribe primero a los alumnos.");
     let sheets;
     try { sheets = await Xlsx.read(file); }
     catch (error) { return UI.toast("danger", error.message); }
     const key = v => Fmt.normalize(v).replace(/[\s_\-.]+/g, "");
     const num = String(g.group.group || "");
     const sheet = sheets.find(x => num && x.name.includes(num)) || sheets.find(x => !/instruc/i.test(x.name)) || sheets[0];
+    if (!sheet) return UI.toast("danger", "El archivo no contiene una hoja de calificaciones.");
     const header = (sheet.rows[0] || []).map(v => String(v ?? ""));
     const iCuenta = header.findIndex(v => key(v) === "cuenta" || key(v).includes("cuenta"));
     if (iCuenta === -1) return UI.toast("danger", `La hoja «${sheet.name}» no tiene la columna Cuenta.`);
     const comps = g.components.filter(c => isGradeInputComponent(c) || c.tipo === "examen");
     const map = [], unknown = [];
+    const mappedIds = new Set();
     header.forEach((v, i) => {
       if (i === iCuenta || !v || key(v) === "nombre") return;
       const c = comps.find(x => key(x.nombre) === key(v));
-      if (c) map.push({ i, c }); else unknown.push(v);
+      if (c && !mappedIds.has(c.id)) {
+        map.push({ i, c });
+        mappedIds.add(c.id);
+      } else unknown.push(v);
     });
+    if (!map.length) return UI.toast("danger", `La hoja «${sheet.name}» no contiene encabezados de calificaciones reconocidos para este grupo.`);
     const byCuenta = {};
     g.students.forEach(st => { byCuenta[st.cuenta] = st; });
-    const entries = [], notInGroup = [];
-    sheet.rows.slice(1).forEach(row => {
-      const cuenta = String(row[iCuenta] ?? "").replace(/\D/g, "");
-      if (!cuenta) return;
+    const entries = [], issues = [], seenAccounts = new Set();
+    sheet.rows.slice(1).forEach((row, index) => {
+      if (!row.some(value => value !== "" && value !== null && value !== undefined)) return;
+      const line = index + 2;
+      const cuenta = String(row[iCuenta] ?? "").trim().replace(/\.0+$/, "");
+      if (!/^\d+$/.test(cuenta)) {
+        issues.push(`Fila ${line}: la cuenta debe contener solo dígitos.`);
+        return;
+      }
+      if (seenAccounts.has(cuenta)) {
+        issues.push(`Fila ${line}: cuenta ${cuenta} duplicada en el archivo.`);
+        return;
+      }
+      seenAccounts.add(cuenta);
       const st = byCuenta[cuenta];
-      if (!st) { notInGroup.push(cuenta); return; }
+      if (!st) {
+        issues.push(`Fila ${line}: cuenta ${cuenta} no está inscrita en este grupo; se omitió.`);
+        return;
+      }
       map.forEach(({ i, c }) => {
         const raw = row[i];
         if (raw === "" || raw === undefined || raw === null) return;
         const val = typeof raw === "number" ? raw : Number(String(raw).replace(",", "."));
+        if (!Number.isFinite(val) || val < 0 || (!isParticipationComponent(c) && val > c.maximo)) {
+          issues.push(`Fila ${line}, ${c.nombre}: calificación fuera de escala (0–${c.maximo}).`);
+          return;
+        }
         const cur = st.items[c.id] ? st.items[c.id].base : null;
         if (cur !== null && cur !== undefined && Number(cur) === val) return;
-        entries.push({ cuenta, componentId: c.id, valor: String(raw).replace(",", ".") });
+        entries.push({ cuenta, componentId: c.id, valor: String(val) });
       });
     });
     const ok = h("button", { class: "btn btn-success", type: "button", disabled: !entries.length }, icon("upload", "me-1"), `Guardar ${entries.length}`);
@@ -3456,7 +3626,10 @@ const Admin = {
         h("p", {}, "Hoja ", h("b", { text: sheet.name }), ` · ${sheet.rows.length - 1} filas.`),
         h("p", {}, "Columnas reconocidas: ", h("b", { text: map.map(x => x.c.nombre).join(", ") || "ninguna" })),
         unknown.length ? h("p", { class: "text-warning-emphasis", text: `Se ignoran: ${unknown.join(", ")}` }) : null,
-        notInGroup.length ? h("p", { class: "text-warning-emphasis", text: `${notInGroup.length} cuenta(s) no están en el grupo: ${notInGroup.slice(0, 8).join(", ")}${notInGroup.length > 8 ? "…" : ""}` }) : null,
+        issues.length ? h("div", { class: "alert alert-warning py-2" },
+          h("p", { class: "mb-1", text: `${issues.length} fila(s) o calificación(es) se omitirán:` }),
+          h("ul", { class: "mb-0" }, ...issues.slice(0, 8).map(issue => h("li", { text: issue }))),
+          issues.length > 8 ? h("p", { class: "mb-0 mt-1", text: `y ${issues.length - 8} más.` }) : null) : null,
         h("div", { class: "alert alert-light border mb-0" }, entries.length ? `Se guardarán ${entries.length} calificación(es) nuevas o cambiadas. Las celdas vacías no borran nada.` : "No hay cambios que guardar.")),
       footer: [h("button", { class: "btn btn-secondary", type: "button", "data-bs-dismiss": "modal", text: "Cancelar" }), ok]
     });
@@ -3503,6 +3676,7 @@ const Admin = {
     const draft = opts.modal ? fresh() : Admin.compDraft;
     const types = {
       manual: "Manual (capturo yo)",
+      tareas: "Tareas (10 puntos por tarea)",
       participaciones: "Participaciones/Sellos (máximo automático)",
       puntos_adicionales: "Puntos Adicionales (escala 0–10; extra)",
       asistencia: "Asistencia (automática)",
@@ -3512,6 +3686,7 @@ const Admin = {
     const exams = g.examSources || [];
 
     const list = h("div", { class: "vstack gap-2" });
+    const sealHelp = new Map();
     const sumBar = h("div", { class: "progress-bar" });
     const sumText = h("span", { class: "fw-semibold" });
 
@@ -3528,6 +3703,9 @@ const Admin = {
       if (participationComponents.length > 1) errors.push("Solo se permite una columna de «Participaciones/Sellos» por grupo.");
       if (extraComponents.length > 1) errors.push("Solo se permite un rubro «Puntos Adicionales».");
       if (extraComponents.some(c => componentRubricType(c) !== "puntos_adicionales" || Number(c.maximo) !== 10)) errors.push("«Puntos Adicionales» debe seleccionarse en Tipo y capturarse de 0 a 10.");
+      if (draft.some(c => isTaskComponent(c) && (!Number.isInteger(Number(c.maximo) / 10) || Number(c.maximo) < 10 || Number(c.maximo) > 1000))) {
+        errors.push("Tareas debe tener un máximo de 1 a 100 tareas, con 10 puntos por tarea.");
+      }
       const notes = extraWeight > 0 ? [`+${Fmt.num(extraWeight)}% extra (no cuenta en el 100 % base).`] : [];
       const ids = new Set(draft.map(c => c.id).filter(Boolean));
       const gone = (g.columns || []).filter(l => l.tipo === "componente" && !ids.has(l.ref)).map(l => l.columna);
@@ -3543,31 +3721,60 @@ const Admin = {
       sumHint.className = `small fw-semibold ms-2 ${errors.length ? "text-danger" : "text-body-secondary"}`;
       sumHint.textContent = [...errors, ...notes].join(" · ");
       saveBtn.disabled = errors.length > 0;
+      sealHelp.forEach((button, component) => {
+        const oldPopover = bootstrap.Popover.getInstance(button);
+        if (oldPopover) oldPopover.dispose();
+        UI.popover(button, "Participaciones / Sellos",
+          `<div>El máximo se calcula con el mayor valor capturado en el grupo.</div><div class="mt-1">Las calificaciones se convierten proporcionalmente a escala 0–10.</div><div class="mt-1">Ponderación actual: <b>${Fmt.escape(Fmt.num(component.ponderacion))}%</b>.</div>`);
+      });
     };
     const sumHint = h("span", { class: "small fw-semibold ms-2" });
     const pairNote = h("div", { class: "mt-2" });
     const saveBtn = h("button", { class: "btn btn-primary", type: "button", title: "Los componentes base deben sumar 100 %; Puntos Adicionales cuenta aparte." }, icon("save", "me-1"), "Guardar ponderaciones");
 
     const draw = () => {
+      UI.disposePopovers(list);
+      sealHelp.clear();
       list.replaceChildren(...draft.map((c, i) => {
         // Sellos normaliza sus valores usando el máximo capturado en la columna.
         const isExtra = isExtraCreditComponent(c);
         const isSello = isParticipationComponent(c);
+        const isTareas = isTaskComponent(c);
+        const sealInfo = isSello ? h("button", {
+          type: "button", class: "btn btn-link btn-sm p-0 ms-1 align-baseline",
+          title: "Cómo se calcula el máximo y la ponderación",
+          "aria-label": "Información sobre el máximo de Sellos"
+        }, icon("info-circle")) : null;
+        if (sealInfo) sealHelp.set(sealInfo, c);
         const scaleNote = isExtra ? h("div", { class: "small text-body-secondary mt-1" },
           "Captura de 0 a 10; su ponderación se suma aparte del 100 % base. Selecciona «Puntos Adicionales» en Tipo.")
         : isSello ? h("div", { class: "small text-body-secondary mt-1" },
-          `Máximo actual: ${Fmt.num(c.maximo)} (mayor valor capturado; si aún no hay valores positivos, usa 10). Los valores se normalizan a 0–10 antes de aplicar la ponderación; no hay tope fijo de captura.`)
+          `Máximo disponible: ${Fmt.num(c.maximo)}`, sealInfo)
+        : isTareas ? h("div", { class: "small text-body-secondary mt-1" },
+          h("label", { class: "d-inline-flex align-items-center gap-1" },
+            "Máximo de tareas",
+            h("input", {
+              class: "form-control form-control-sm d-inline-block", type: "number", min: "1", max: "100", step: "1",
+              value: Number(c.maximo) / 10, "aria-label": "Máximo de tareas", style: { width: "5rem" },
+              oninput: e => {
+                const count = Number(e.target.value);
+                c.maximo = Number.isInteger(count) ? count * 10 : 0;
+                updateSum();
+              }
+            }),
+            "× 10 puntos")
+        )
         : c.tipo === "examen" ? h("select", { class: "form-select form-select-sm mt-1", "aria-label": "Examen y parcial", onchange: e => { c.fuente = e.target.value; } },
           h("option", { value: "", text: exams.length ? "— Elige examen y parcial —" : "No hay hojas «Resultados …» (ejecuta crearTablasExamenes)" }),
           exams.map(x => h("option", { value: x.id, selected: c.fuente === x.id, text: x.label })))
         : c.tipo === "manual" && Number(c.maximo) !== 10 ? h("div", { class: "small text-body-secondary mt-1" },
-          `En Asistencia → Capturar calificaciones se escribe de 0 a ${c.maximo}. `,
+          `En General → Capturar calificaciones se escribe de 0 a ${c.maximo}. `,
           h("button", { type: "button", class: "btn btn-link btn-sm p-0 align-baseline", onclick: () => { c.maximo = 10; draw(); } }, "Capturar de 0 a 10")) : null;
         return h("div", { class: `card card-soft comp-row ${opts.focusId && c.id === opts.focusId ? "comp-focus" : ""}`, dataset: { compRow: c.id || "" } }, h("div", { class: "card-body p-2" }, h("div", { class: "row g-2 align-items-center" },
-          h("div", { class: "col-12 col-md-5" }, h("input", { class: "form-control form-control-sm", value: c.nombre, placeholder: "Nombre (ej. Parcial 1, Proyecto de lectura)", "aria-label": "Nombre", maxlength: "60", oninput: e => { const wasSello = isParticipationComponent(c); const wasExtra = isExtraCreditComponent(c); c.nombre = e.target.value; if (c.tipo === "manual" && isParticipationComponent(c)) c.tipo = "participaciones"; if (c.tipo === "manual" && isExtraCreditComponent(c)) c.tipo = "puntos_adicionales"; if (wasSello !== isParticipationComponent(c) || wasExtra !== isExtraCreditComponent(c)) { draw(); list.querySelectorAll("input[aria-label='Nombre']")[i].focus(); } else updateSum(); } }), scaleNote),
+          h("div", { class: "col-12 col-md-5" }, h("input", { class: "form-control form-control-sm", value: c.nombre, placeholder: "Nombre (ej. Parcial 1, Proyecto de lectura)", "aria-label": "Nombre", maxlength: "60", oninput: e => { const wasSello = isParticipationComponent(c); const wasExtra = isExtraCreditComponent(c); const wasTareas = isTaskComponent(c); c.nombre = e.target.value; if (c.tipo === "manual" && isParticipationComponent(c)) c.tipo = "participaciones"; if (c.tipo === "manual" && isExtraCreditComponent(c)) c.tipo = "puntos_adicionales"; if (c.tipo === "manual" && isTaskComponent(c)) c.tipo = "tareas"; if (wasSello !== isParticipationComponent(c) || wasExtra !== isExtraCreditComponent(c) || wasTareas !== isTaskComponent(c)) { draw(); list.querySelectorAll("input[aria-label='Nombre']")[i].focus(); } else updateSum(); } }), scaleNote),
           h("div", { class: "col-12 col-md-3" }, h("select", {
             class: "form-select form-select-sm", "aria-label": "Tipo",
-            onchange: e => { c.tipo = e.target.value; c.maximo = 10; if (c.tipo !== "examen") c.fuente = ""; draw(); }
+            onchange: e => { c.tipo = e.target.value; c.maximo = c.tipo === "tareas" ? 100 : 10; if (c.tipo !== "examen") c.fuente = ""; draw(); }
           }, Object.entries(types).map(([v, t]) => h("option", { value: v, selected: c.tipo === v, text: t })))),
           h("div", { class: "col-6 col-md-2" }, h("div", { class: "input-group input-group-sm" },
             h("input", { class: "form-control", type: "number", min: "0", max: "100", step: "any", value: c.ponderacion, "aria-label": "Ponderación", oninput: e => { c.ponderacion = e.target.value; updateSum(); } }),
@@ -3599,7 +3806,8 @@ const Admin = {
       draft.forEach(c => { if (c.id) byName[Fmt.normalize(c.nombre)] = c; });
       const list = Admin.boot.defaults.components.map(c => {
         const old = byName[Fmt.normalize(c.nombre)];
-        return Object.assign({}, c, old ? { id: old.id, maximo: old.tipo === c.tipo ? old.maximo : c.maximo } : { id: undefined });
+        const keepScale = old && old.tipo === c.tipo && !isTaskComponent(c);
+        return Object.assign({}, c, old ? { id: old.id, maximo: keepScale ? old.maximo : c.maximo } : { id: undefined });
       });
       draft.splice(0, draft.length, ...list);
       draw();
@@ -3624,7 +3832,8 @@ const Admin = {
           "Cada componente vale el % que le pongas y entre todos deben sumar 100 % (= 10). Ej.: Parcial 1 al 40 % con 8 aporta 3.2. ",
           "«Puntos Adicionales» se selecciona en Tipo, se captura de 0 a 10 y su % se suma aparte del 100 % base (10 % con 10 añade 1 punto; máximo final 10). ",
           "«Participaciones/Sellos» se selecciona en Tipo, permite una columna por grupo y toma automáticamente como máximo el mayor valor capturado; cada valor se normaliza a 10 antes de aplicar su ponderación. ",
-          "«Manual» = lo capturas tú desde Asistencia → Capturar calificaciones, de 0 a 10. ",
+          "«Tareas» = captura el puntaje total obtenido; configura el número máximo de tareas, cada una vale 10 puntos, y el total se normaliza antes de aplicar su ponderación. ",
+          "«Manual» = lo capturas tú desde General → Capturar calificaciones, de 0 a 10. ",
           "«Asistencia» = asistencias ÷ (asistencias + faltas) × 10; el justificante no cuenta en contra. ",
           "«Proyectos» = promedio de los proyectos ligados a ese componente. ",
           "«Examen en línea» = la calificación que el alumno sacó en el examen (Cibernética o Estadística) de ese parcial, por número de cuenta. ",

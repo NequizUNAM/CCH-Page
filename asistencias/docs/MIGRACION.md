@@ -32,8 +32,10 @@ Cómo funciona: el Dashboard abre la página del examen en un marco oculto con `
 **Enlazar el examen con el grupo:** Ponderaciones → en el componente (ej. Parcial 1) elige el tipo **Examen en línea** y luego **Examen Estadística · Parcial 1**.
 
 - Se empata por **número de cuenta**: solo cuenta para alumnos inscritos en ese grupo y solo exámenes **Entregados**.
-- Si un alumno no lo presentó en línea, vale lo que captures a mano en **Asistencia → Capturar calificaciones** (ej. examen en papel).
+- Si un alumno no lo presentó en línea, vale lo que captures a mano en **General → Capturar calificaciones** (ej. examen en papel).
 - La calificación llega sola a su columna del Reporte_ (ej. Parcial_1) al abrir el grupo en el panel o con **Sync**.
+
+**Sync de asistencias:** el botón **Sync** procesa todas las hojas `Reporte_`. Puedes seguir navegando mientras trabaja; las escrituras que solicites después quedan en cola y se ejecutan al terminar. Al concluir se muestra el resumen de grupos sincronizados y errores, si los hubo.
 
 ## Instalación nueva (otra escuela u otra cuenta)
 
@@ -114,7 +116,7 @@ En **AppSheet**: Data → Course → **Regenerate schema**. Pon `Hoja_Reporte` c
 
 ## Columnas del reporte: visibles y enlazadas
 
-En la web, pestaña **Asistencia → botón «Columnas»**:
+En la web, pestaña **General → botón «Columnas»**:
 
 - **Visible:** el interruptor escribe «Visible» u «Oculto» en la fila 1 de la hoja `Reporte_`. Los alumnos solo ven lo que está como Visible. Las fechas se ocultan o muestran con un clic; **las fechas nuevas siempre se crean Visibles**. También puedes escribirlo a mano en la fila 1.
 - **Orden ↑ ↓:** mueve la columna en la hoja al presionar Guardar (con sus datos).
@@ -132,7 +134,7 @@ En la web, pestaña **Asistencia → botón «Columnas»**:
 | Calificación, SIAE | **Calificación entera** |
 | Puntos Adicionales | Sin enlace por defecto; si agregas un componente de tipo «Puntos Adicionales» (con cualquier nombre), se enlaza a ese rubro |
 
-**Calificación entera:** los porcentajes suman 10 (100 % = 10). Se suma lo obtenido en cada componente y **se quitan los decimales, sin redondear**: 7.96 → 7. Si ya tenías Calificación o SIAE enlazadas a «Promedio actual», se cambian solas a entera al entrar como admin. En la vista **2 · Ponderaciones** de Asistencia verás la columna **Entera** junto a Final y Estricta.
+**Calificación entera:** los porcentajes suman 10 (100 % = 10). Se suma lo obtenido en cada componente y **se quitan los decimales, sin redondear**: 7.96 → 7. Si ya tenías Calificación o SIAE enlazadas a «Promedio actual», se cambian solas a entera al entrar como admin. En la vista **2 · Ponderaciones** de General verás **Calificación**, **Estricta** y **SIAE**.
 
 - En la tabla de asistencia, al hacer clic en el encabezado de una columna (Parcial_1, Sellos, Calificación…) se abre un **modal con la ponderación** del grupo, con el componente de esa columna resaltado. Ahí cambias porcentajes y guardas sin salir de Asistencia. 🔗 = la columna está enlazada.
 
@@ -140,15 +142,16 @@ En la web, pestaña **Asistencia → botón «Columnas»**:
 
 ## Plantilla Excel para calificaciones
 
-En **Asistencia → Exportar**:
+En **General → Más opciones** (web) o **Exportar** (APK), la plantilla y su importación se eligen automáticamente según el grupo:
 
-- **Plantilla Excel** descarga el grupo con Cuenta, Nombre y una columna por componente manual. Las celdas vacías salen en amarillo.
-- **Importar plantilla Excel** lee el archivo, empata por **Cuenta** y por el **título** de cada columna, y muestra un resumen antes de guardar. Las celdas vacías no borran nada.
+- Si el grupo no tiene alumnos, **Plantilla Excel** descarga el formato para inscribirlos (Cuenta, Nombre, Correo y Estado); importar desde esa opción valida filas y cuentas duplicadas antes de inscribir.
+- Si ya tiene alumnos, descarga la plantilla de calificaciones con una columna por componente calificable. La escala de **Tareas** indica el total de puntos (10 por tarea).
+- **Importar plantilla Excel** empata calificaciones por **Cuenta** existente y por el título de cada componente. Las cuentas ajenas al grupo, duplicadas o con valores fuera de escala se omiten y se muestran antes de guardar; las celdas vacías no borran nada ni se inscriben alumnos automáticamente.
 - Si el archivo tiene varias hojas, toma la que tenga el número del grupo en su nombre (ej. «Estadística 504»).
 
 ## Asistencia y captura de calificaciones
 
-La tabla de **Asistencia** concentra la lista y la captura. El botón **Capturar calificaciones** habilita la edición de componentes manuales y **Guardar** aplica los cambios. Ya no hay un botón visible **Descartar**; al salir con calificaciones pendientes se pide confirmación antes de perderlas. Guarda antes de exportar o importar. Los botones con icono **1** muestran la tabla completa; el icono **2** muestra solo ponderaciones y calificaciones. Si había quedado guardada la pestaña antigua **Captura**, se abre automáticamente la vista integrada.
+La pestaña administrativa **General** concentra la lista de asistencia y la captura de calificaciones. El botón **Capturar calificaciones** habilita la edición de componentes calificables y **Guardar** aplica los cambios. Ya no hay un botón visible **Descartar**; al salir con calificaciones pendientes se pide confirmación antes de perderlas. Guarda antes de exportar o importar. Los botones con icono **1** muestran la tabla completa; el icono **2** muestra solo ponderaciones y calificaciones. Si había quedado guardada la pestaña antigua **Captura**, se abre automáticamente la vista integrada.
 
 En la web HTML de escritorio, al activar el icono de comentario se muestra por defecto solo el comentario más reciente. El popover es más amplio y se puede redimensionar con el mouse; los demás comentarios permanecen en la ficha del alumno. No se muestra popover en móvil ni en el APK. El botón **Leyenda** se retiró de la vista.
 
@@ -202,15 +205,17 @@ La primera vez que entras como admin con esta versión se enlazan solas las colu
 
 En Asistencia solo aparecen los grupos **activos**; los demás se activan en la pestaña Grupos.
 
-## Ponderaciones: solo porcentaje
+## Ponderaciones
 
 Los componentes base deben sumar **100 %** (= 10). Si no suman 100, el botón Guardar se bloquea y te dice cuánto sobra o falta. En el menú **Tipo** selecciona el rubro especial: solo se permite una columna **Participaciones/Sellos** por grupo, y un único **Puntos Adicionales**. Este último se captura de 0 a 10; su ponderación se agrega aparte del 100 % base y no se normaliza con los demás rubros. Cada 10 % adicional con calificación 10 aporta 1 punto al resultado; la calificación final no supera 10.
 
-Los componentes manuales se capturan de 0 a 10, excepto **Participaciones/Sellos**: se captura sin máximo fijo y el sistema toma como máximo el mayor valor de esa columna en el grupo. Cada valor se convierte proporcionalmente a escala 0–10 y luego se aplica la ponderación configurada. Si cambia el mayor valor, se recalculan proporcionalmente las calificaciones de Participaciones/Sellos del grupo. La selección de rubro es por Tipo y funciona aunque se le dé otro nombre.
+El rubro de ponderación **Tareas** permite configurar el máximo de tareas: cada una vale 10 puntos. Por ejemplo, 5 tareas dan una escala de 0–50; se captura el puntaje total del alumno, se convierte proporcionalmente a escala 0–10 y después se aplica la ponderación. Este rubro se captura en Asistencia; no se calcula desde el registro de tareas de Admin.
+
+Los componentes manuales se capturan de 0 a 10, excepto **Participaciones/Sellos**: se captura sin máximo fijo y el sistema toma como máximo el mayor valor de esa columna en el grupo. En Ponderaciones solo se muestra ese máximo; la explicación y el peso actual aparecen en un popover que se actualiza al cambiar el porcentaje. Cada valor se convierte proporcionalmente a escala 0–10 y luego se aplica la ponderación configurada. Si cambia el mayor valor, se recalculan proporcionalmente las calificaciones de Participaciones/Sellos del grupo. La selección de rubro es por Tipo y funciona aunque se le dé otro nombre.
 
 ## Plantilla por defecto (Ponderaciones)
 
-Los componentes que se llamen igual que en la plantilla **conservan sus calificaciones** (antes se creaban de nuevo y quedaban vacíos).
+La plantilla propuesta, en este orden, es **Tareas 40 % (10 tareas), Parcial 1 15 %, Parcial 2 15 %, Proyectos 30 % y Sellos 0 %**. Se puede ajustar; los componentes que se llamen igual que en la plantilla conservan sus calificaciones y enlaces.
 
 ## Carga rápida del panel (caché, v7.0)
 
@@ -224,7 +229,7 @@ El panel guarda en este navegador lo último que viste de cada grupo. Al abrirlo
 
 ## Alumnos nuevos (incluye Acta complementaria)
 
-**Asistencia → Nuevo alumno**: cuenta, nombre (vacío = se toma de Students si ya existe) y **Estatus** (Regular, Acta complementaria…). Se agrega:
+**General → Nuevo alumno**: cuenta, nombre (vacío = se toma de Students si ya existe) y **Estatus** (Regular, Acta complementaria…). Se agrega:
 
 - una fila en **Students** con su Course y su Status;
 - una fila en su hoja **Reporte_**, con sus columnas enlazadas ya llenas;
@@ -237,7 +242,7 @@ El estatus se cambia desde la ficha del alumno. **MR** identifica Medida Reduca 
 | Hoja | ¿Se queda? | Por qué |
 |---|---|---|
 | Course, Students, Attendance Log, Roles | **Sí** | AppSheet pasa lista ahí con el QR. |
-| Reporte_* | **Sí (recomendado)** | Son la asistencia oficial del grupo y te las piden. **Asistencia → Exportar → Reporte del grupo** descarga el contenido de la hoja en Excel. |
+| Reporte_* | **Sí (recomendado)** | Son la asistencia oficial del grupo y te las piden. **General → Más opciones (web) / Exportar (APK) → Reporte del grupo** descarga el contenido de la hoja en Excel. |
 | W_* | Sí | Todo lo de la web (ya no existe W_Grupos: está dentro de Course). |
 | Calificaciones | Ya se borró | Lo de Estadística se recupera con `ImportarEstadistica.gs` (arriba). |
 | Proyectos | Ya se borró | Está en la web. |
@@ -269,7 +274,7 @@ Si en algún momento quieres fijar el ciclo a mano: **Mantenimiento → Ciclo ac
 
 ## Exportar a PSI
 
-En **Asistencia → Exportar → Exportar a PSI**, se abre la vista previa de las sugerencias del grupo:
+En **General → Más opciones (web) / Exportar (APK) → Exportar a PSI**, se abre la vista previa de las sugerencias del grupo:
 
 | Campo PSI | Regla |
 |---|---|
@@ -294,7 +299,7 @@ Si das de alta alumnos directamente en la hoja, escribe en la columna `Course` e
 
 | Pestaña | Qué haces |
 |---|---|
-| Asistencia | Ver ✓ ✗ J, capturar calificaciones, alternar entre tabla completa y ponderaciones, **Exportar** (PSI, plantilla, importación o reporte Excel), **Nuevo alumno**, clic en un nombre para ver su **ficha** |
+| General | Ver ✓ ✗ J, capturar calificaciones, alternar entre tabla completa y ponderaciones, **Más opciones / Exportar** (PSI, plantilla, importación o reporte Excel), **Nuevo alumno**, clic en un nombre para ver su **ficha** |
 | Pase de lista | ✓ ✗ J por fecha (también escribe en Attendance Log) |
 | Ponderaciones | Calificaciones y evaluación |
 | Extracurriculares | Lo que suben los alumnos; vista Tarjetas o Tabla (Revisar abre un modal). Los proyectos se gestionan por separado en **Proyectos**. |
@@ -305,17 +310,17 @@ Si das de alta alumnos directamente en la hoja, escribe en la columna `Course` e
 
 ## Novedades v7.2 — asistencia integrada y exportación
 
-**Asistencia — captura integrada.** La pestaña Captura se retiró; el botón **Capturar calificaciones** habilita los rubros manuales en la tabla. Los iconos **1** y **2** alternan entre toda la asistencia y solo las ponderaciones. Las calificaciones se guardan desde la tabla; salir con cambios pendientes solicita confirmación.
+**General — captura integrada.** La pestaña Captura se retiró; el botón **Capturar calificaciones** habilita los rubros calificables en la tabla. Los iconos **1** y **2** alternan entre toda la asistencia y solo las ponderaciones. Las calificaciones se guardan desde la tabla; salir con cambios pendientes solicita confirmación.
 
-**Asistencia — Exportar.** Un solo modal ofrece PSI, plantilla Excel, importación y el libro `Reporte_grupo` con la estructura completa de `Reporte_`, grupo, materia, ciclo y fecha; no añade comentarios ni indicadores de la interfaz.
+**General — opciones.** El modal ofrece PSI, plantilla Excel, importación y el libro `Reporte_grupo` con la estructura completa de `Reporte_`, grupo, materia, ciclo y fecha; no añade comentarios ni indicadores de la interfaz.
 
 **Comentarios.** En HTML de escritorio, al activar el icono se abre un popover más amplio y redimensionable con el comentario más reciente del alumno. El historial completo sigue disponible en su ficha. No aplica en móvil ni APK.
 
 ## Novedades v7.1 — triaje y riesgo a la vista
 
-**Asistencia — columna de riesgo (⚠) y % asistencia.** Cada fila muestra un punto de color: rojo si el alumno está en riesgo alto (promedio menor a 6, más de 4 faltas o 3 faltas seguidas) y ámbar si necesita atención (promedio 6–6.9, 4 faltas, 2 faltas seguidas o menos de 80% de asistencia). Al pasar el cursor sobre el punto ves el motivo. La columna % muestra asistencias ÷ (asistencias + faltas); vacía si aún no hay lista. Son los mismos umbrales que usa PSI, así que lo que ves en la tabla es lo que se exporta.
+**General — columna de riesgo (⚠) y % asistencia.** Cada fila muestra un punto de color: rojo si el alumno está en riesgo alto (promedio menor a 6, más de 4 faltas o 3 faltas seguidas) y ámbar si necesita atención (promedio 6–6.9, 4 faltas, 2 faltas seguidas o menos de 80% de asistencia). Al pasar el cursor sobre el punto ves el motivo. La columna % muestra asistencias ÷ (asistencias + faltas); vacía si aún no hay lista. Son los mismos umbrales que usa PSI, así que lo que ves en la tabla es lo que se exporta.
 
-**Asistencia — filtros «Necesitan atención».** Sobre la tabla hay cuatro chips con su conteo: Todos, En riesgo, +4 faltas y Sin calificar parcial. Un clic filtra las filas en el momento, sin pedir nada al servidor, y se combina con la búsqueda. «Sin calificar parcial» busca alumnos sin calificación en algún parcial (si el grupo no tiene parciales definidos en Ponderaciones, el chip queda deshabilitado).
+**General — filtros «Necesitan atención».** Sobre la tabla hay cuatro chips con su conteo: Todos, En riesgo, +4 faltas y Sin calificar parcial. Un clic filtra las filas en el momento, sin pedir nada al servidor, y se combina con la búsqueda. «Sin calificar parcial» busca alumnos sin calificación en algún parcial (si el grupo no tiene parciales definidos en Ponderaciones, el chip queda deshabilitado).
 
 **Ficha — resumen de atención arriba.** Al abrir la ficha, arriba del detalle del grupo aparece una franja: «En riesgo», «Atención» o «Sin riesgo aparente», con el motivo, el promedio, el % de asistencia, las faltas y la derivación que sugeriría PSI (por ejemplo: «PSI: Dejó de asistir · riesgo alto»). Se actualiza al cambiar de grupo y al pasar asistencia.
 
