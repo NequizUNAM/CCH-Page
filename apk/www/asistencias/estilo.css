@@ -593,7 +593,7 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
    - Chips de triaje «Necesitan atención» (filtran en el cliente).
    - Leyenda colapsable (antes dos filas fijas junto a la barra).
    - Ficha: resumen de atención arriba + secciones plegables.
-   - Captura: Final, Estricta y Entera fijas a la derecha.
+   - Captura: Final y SIAE fijas a la derecha.
    ============================================================ */
 
 /* Columna de riesgo en Asistencia. */
@@ -625,13 +625,12 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
 .profile-enrollments { max-width: 100%; }
 .profile-enrollments .badge { white-space: normal; text-align: center; }
 
-/* Captura: Final, Estricta y Entera fijas a la derecha al desplazar. */
-.table-cch .cap-final, .table-cch .cap-strict, .table-cch .cap-entera { min-width: 4.5rem; }
+/* Captura: Final y SIAE fijas a la derecha al desplazar. */
+.table-cch .cap-final, .table-cch .cap-entera { min-width: 4.5rem; }
 .table-cch .sticky-right { position: sticky; z-index: 2; background: var(--bs-body-bg); box-shadow: -1px 0 0 var(--line); }
 .table-cch thead .sticky-right { z-index: 5; background: var(--navy); }
 .table-cch .cap-entera { right: 0; }
-.table-cch .cap-strict { right: 4.5rem; }
-.table-cch .cap-final { right: 9rem; }
+.table-cch .cap-final { right: 4.5rem; }
 
 /* Ajustes responsive comunes para móvil, tablet y WebView Android. */
 .table-wrap { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }

@@ -2820,11 +2820,13 @@ const Admin = {
       const rows = filteredStudents.map(s => {
           const studentCell = matrixStudentCell(s);
           if (view === "grades") {
+            const siae = s.finalStrict === null || s.finalStrict === undefined
+              ? ""
+              : s.finalStrict < 4.9 ? "NP" : Math.floor(s.finalStrict + 0.4 + 1e-9);
             return h("tr", {}, studentCell,
               g.components.map(comp => gradeCell(s, comp)),
               h("td", { class: `final-cell cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
-              h("td", { class: "text-body-secondary cap-strict", text: Fmt.grade(s.finalStrict) }),
-              h("td", { class: "fw-semibold cap-entera", text: s.entero ?? "" }));
+              h("td", { class: `fw-semibold cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
           }
           Parts.applyFaltas(studentCell.querySelector(".apk-matrix-account"), s.counts && s.counts.falta);
           const r = Parts.risk(s);
@@ -2842,7 +2844,7 @@ const Admin = {
             reportCells,
             standaloneComponents.map(comp => gradeCell(s, comp)));
         });
-      const colspan = view === "grades" ? 4 + g.components.length : 5 + dateCols.length + otherCols.length + standaloneComponents.length;
+      const colspan = view === "grades" ? 3 + g.components.length : 5 + dateCols.length + otherCols.length + standaloneComponents.length;
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
       mobileCaptureList.replaceChildren(...(filteredStudents.length
         ? filteredStudents.map(s => {
@@ -2963,8 +2965,7 @@ const Admin = {
       ? h("tr", {}, th("Alumno", true, "text-start apk-matrix-student-head"),
         g.components.map(componentTh),
         th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
-        th("Estricta", true, "cap-strict", "Lo no evaluado cuenta 0"),
-        th("SIAE", true, "cap-entera", "Calificación entera; quita decimales sin redondear"))
+        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
       : h("tr", {}, th("Alumno", true, "text-start apk-matrix-student-head"),
         th("⚠", true, "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
         th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
