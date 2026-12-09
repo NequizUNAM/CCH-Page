@@ -3888,7 +3888,7 @@ const Admin = {
             ? h("div", { class: "form-control-plaintext form-control-sm text-body-secondary", text: "Sin ponderación" })
             : h("div", { class: "input-group input-group-sm" },
               h("input", { class: "form-control", type: "number", min: "0", max: "100", step: "any", value: c.ponderacion, "aria-label": "Ponderación", oninput: e => { c.ponderacion = e.target.value; updateSum(); } }),
-              h("span", { class: "input-group-text", text: "%" })))),
+              h("span", { class: "input-group-text", text: "%" }))),
           h("div", { class: "col-6 col-md-2 text-end" },
             h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", title: "Subir", disabled: i === 0, onclick: () => { [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]]; draw(); } }, icon("arrow-up")),
             h("button", { class: "btn btn-sm btn-outline-secondary ms-1", type: "button", title: "Bajar", disabled: i === draft.length - 1, onclick: () => { [draft[i + 1], draft[i]] = [draft[i], draft[i + 1]]; draw(); } }, icon("arrow-down")),
