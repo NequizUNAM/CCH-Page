@@ -189,6 +189,16 @@ body {
 }
 .admin-tabs .nav-link:hover { transform: translateY(-1px); color: var(--acc); }
 .admin-tabs .nav-link.active { background: var(--grad); color: #fff; }
+#adm-tabs.admin-tabs { gap: .25rem; border-bottom: var(--bs-nav-tabs-border-width) solid var(--bs-nav-tabs-border-color); padding-bottom: 0; }
+#adm-tabs.admin-tabs .nav-link {
+  border: var(--bs-nav-tabs-border-width) solid transparent; border-radius: var(--bs-nav-tabs-border-radius) var(--bs-nav-tabs-border-radius) 0 0;
+  background: transparent; color: var(--bs-secondary-color); box-shadow: none; transform: none;
+}
+#adm-tabs.admin-tabs .nav-link:hover { color: var(--bs-emphasis-color); border-color: var(--bs-nav-tabs-link-hover-border-color); transform: none; }
+#adm-tabs.admin-tabs .nav-link.active {
+  color: var(--bs-emphasis-color); background: var(--bs-body-bg);
+  border-color: var(--bs-nav-tabs-link-active-border-color); border-bottom-color: var(--bs-body-bg);
+}
 .nav-pills .nav-link { border-radius: 999px; font-weight: 600; color: #334155; }
 .nav-pills .nav-link.active { background: var(--navy2); color: #fff; }
 
@@ -547,7 +557,7 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
 .table-cch > tbody > tr:hover > :is(td, th) { background-color: var(--acc-soft); }
 
 /* La búsqueda de la barra crece y los botones no se amontonan. */
-#adm-toolbar input[type="search"] { flex: 1 1 200px; min-width: 180px; }
+#view-admin .adm-toolbar input[type="search"] { flex: 1 1 200px; min-width: 180px; }
 
 /* Tarjeta superior del panel: en celular las estadísticas bajan a su propia fila. */
 @media (max-width: 767.98px) {
@@ -623,9 +633,9 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
 /* Ajustes responsive comunes para móvil, tablet y WebView Android. */
 .table-wrap { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .modal-dialog-scrollable .modal-content { overscroll-behavior: contain; }
-#adm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-#adm-toolbar > * { min-width: 0; }
-#adm-content, #stu-content, #view-admin, #view-student { min-width: 0; }
+.adm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.adm-toolbar > * { min-width: 0; }
+.adm-content, #stu-content, #view-admin, #view-student { min-width: 0; }
 .exam-host { min-width: 0; }
 .exam-frame { width: 100%; max-width: 100%; }
 
@@ -645,9 +655,9 @@ body.rollcall-only main.container-xl { padding-top: 1rem !important; }
   #adm-asis > .card > .apk-group-header { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; gap: 6px; }
   #adm-group { min-width: 0 !important; width: 100% !important; }
   #adm-stats { grid-column: 1 / -1; width: 100%; margin-top: 4px; }
-  #adm-toolbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-  #adm-toolbar input[type="search"] { grid-column: 1 / -1; width: 100%; min-width: 0; }
-  #adm-toolbar .btn, #adm-toolbar .form-select { min-height: 2.4rem; font-size: .84rem; padding: .35rem .5rem; text-align: center; }
+  .adm-toolbar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .adm-toolbar input[type="search"] { grid-column: 1 / -1; width: 100%; min-width: 0; }
+  .adm-toolbar .btn, .adm-toolbar .form-select { min-height: 2.4rem; font-size: .84rem; padding: .35rem .5rem; text-align: center; }
   .admin-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 4px; padding-bottom: 6px; }
   .admin-tabs .nav-link { white-space: nowrap; font-size: .84rem; padding: .4rem .7rem; }
   .table-wrap { max-width: 100%; }
@@ -799,7 +809,7 @@ body.apk-app .apk-group-stats .stat-refresh {
   box-shadow: none;
 }
 
-body.apk-app #adm-toolbar {
+body.apk-app .adm-toolbar {
   display: block;
   width: 100%;
 }
@@ -1174,7 +1184,7 @@ body.apk-app .apk-group-actions .btn { min-width: 44px; min-height: 40px; }
 body.apk-app .apk-management-toolbar > .btn { min-height: 44px; }
 body.apk-app .apk-evidence-toolbar { gap: .5rem !important; }
 body.apk-app .apk-evidence-toolbar > .form-select { min-width: 0; max-width: 100%; }
-body.apk-app #adm-content .accordion-item {
+body.apk-app .adm-content .accordion-item {
   overflow: hidden;
   margin-bottom: .55rem;
   border: 1px solid var(--line);
