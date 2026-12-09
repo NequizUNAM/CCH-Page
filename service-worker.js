@@ -11,8 +11,6 @@ const APP_SHELL = [
   "./examenes/banco_estadistica.json",
   "./examenes/panel_examen_cibernetica.js",
   "./examenes/panel_examen_estadistica.js",
-  "./bitacoras/index.html",
-  "./bitacoras/manifest.webmanifest",
   "./apk/www/favicon.png",
   "./apk/www/icon-192.png",
   "./apk/www/icon-512.png"
