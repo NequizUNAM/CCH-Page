@@ -1873,21 +1873,30 @@ const Student = {
 
   renderGrades(course) {
     const comps = course.components;
-    const hasSiae = course.siae !== null && course.siae !== undefined;
-    const siaeSummary = h("div", { class: "d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 mb-3 border rounded bg-body-tertiary" },
-      h("div", {},
-        h("div", { class: "fw-semibold" }, icon("award", "me-2 text-primary"), "Calificación SIAE actual"),
-        h("div", { class: "small text-body-secondary", text: "Calificación entera; los decimales no se redondean." })),
-      h("span", { class: `badge fs-5 ${!hasSiae ? "text-bg-secondary" : Number(course.siae) < 6 ? "text-bg-danger" : "text-bg-success"}`, text: hasSiae ? String(course.siae) : "Pendiente" }));
     if (!comps.length) {
       if (course.legacy.length) {
-        return h("div", {}, siaeSummary, h("table", { class: "table table-sm mb-0" }, h("tbody", {}, course.legacy.map(x => h("tr", {}, h("th", { text: x.label }), h("td", { class: "text-end", text: x.value || "—" }))))));
+        const total = course.legacy.reduce((sum, item) => {
+          const value = Number(item.value);
+          return item.value !== null && item.value !== "" && Number.isFinite(value) ? sum + value : sum;
+        }, 0);
+        const hasTotal = course.legacy.some(item => item.value !== null && item.value !== "" && Number.isFinite(Number(item.value)));
+        return h("table", { class: "table table-sm mb-0" }, h("tbody", {},
+          course.legacy.map(x => h("tr", {}, h("th", { text: x.label }), h("td", { class: "text-end", text: x.value || "—" }))),
+          h("tr", { class: "fw-bold" }, h("th", { text: "Calificación total" }), h("td", { class: "text-end", text: hasTotal ? Fmt.num(total) : "—" }))));
       }
-      return h("div", {}, siaeSummary, h("p", { class: "text-body-secondary small mb-0", text: "Tu profesor aún no publica la forma de evaluación." }));
+      return h("p", { class: "text-body-secondary small mb-0", text: "Tu profesor aún no publica la forma de evaluación." });
     }
     const typeHint = { asistencia: "según tu asistencia", proyectos: "según tu equipo", examen: "examen en línea" };
+    let weighted = 0, evaluatedWeight = 0, extraCredit = 0;
     const rows = comps.map(comp => {
       const item = course.items[comp.id] || { score10: null, bonus: 0 };
+      if (item.score10 !== null && item.score10 !== undefined && comp.ponderacion > 0) {
+        if (isExtraCreditComponent(comp)) extraCredit += item.score10 * comp.ponderacion / 100;
+        else {
+          weighted += item.score10 * comp.ponderacion;
+          evaluatedWeight += comp.ponderacion;
+        }
+      }
       const rawText = isGradeInputComponent(comp) && comp.maximo !== 10 && item.raw !== null ? `${Fmt.num(item.raw)} / ${comp.maximo}` : "";
       return h("tr", {},
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
@@ -1897,7 +1906,12 @@ const Student = {
         h("td", {}, Parts.gradeWithBonus(item, comp)));
     });
     const hasBonus = comps.some(c => course.items[c.id] && course.items[c.id].bonus > 0);
-    return h("div", {}, siaeSummary,
+    const total = evaluatedWeight ? Math.min(weighted / evaluatedWeight + extraCredit, 10) : null;
+    rows.push(h("tr", { class: "fw-bold" },
+      h("td", { class: "text-start", text: "Calificación total" }),
+      h("td", {}),
+      h("td", { class: total === null ? "text-body-secondary" : total < CONFIG.RISK_THRESHOLD ? "text-danger" : "text-success", text: Fmt.grade(total) })));
+    return h("div", {},
       h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-cch table-hover mb-0" },
         h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Componente" }), h("th", { text: "Peso" }), h("th", { text: "Calificación" }))),
         h("tbody", {}, rows))),
