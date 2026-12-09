@@ -27,7 +27,7 @@
  * ============================================================
  */
 
-const API_VERSION = "6.6.0";
+const API_VERSION = "6.7.0";
 const REPORT_PREFIX = "Reporte_";
 
 const SHEETS = {
@@ -103,21 +103,22 @@ const DRIVE_FOLDERS = [
 
 /**
  * Tipos de componente de evaluación
- *   manual      lo capturas tú (parciales, Teams, tareas…)
+ *   manual      lo capturas tú (parciales, Teams…)
+ *   tareas      suma de tareas capturadas a 10 puntos cada una
  *   participaciones  captura libre con máximo automático por grupo
  *   puntos_adicionales  captura manual extra fuera de la ponderación base
  *   asistencia  se calcula: Asistencias / (Asistencias + Faltas) × 10
  *   proyectos   se calcula: promedio de los proyectos ligados a este componente
  */
-const COMPONENT_TYPES = ["manual", "asistencia", "proyectos", "examen", "participaciones", "puntos_adicionales"];   // examen = Examenes.gs (Fuente = "Resultados …|parcial")
+const COMPONENT_TYPES = ["manual", "tareas", "asistencia", "proyectos", "examen", "participaciones", "puntos_adicionales"];   // examen = Examenes.gs (Fuente = "Resultados …|parcial")
 
 /** Plantilla por defecto al configurar un grupo nuevo (editable en la web). */
 const DEFAULT_COMPONENTS = [
-  { Nombre: "Parcial 1", Tipo: "manual",    Ponderacion: 25, Maximo: 10 },
-  { Nombre: "Parcial 2", Tipo: "manual",    Ponderacion: 25, Maximo: 10 },
-  { Nombre: "Parcial 3", Tipo: "manual",    Ponderacion: 25, Maximo: 10 },
-  { Nombre: "Sellos",    Tipo: "participaciones", Ponderacion: 10, Maximo: 10 },
-  { Nombre: "Proyectos", Tipo: "proyectos", Ponderacion: 15, Maximo: 10 }
+  { Nombre: "Tareas",    Tipo: "tareas",    Ponderacion: 40, Maximo: 100 },
+  { Nombre: "Parcial 1", Tipo: "manual",    Ponderacion: 15, Maximo: 10 },
+  { Nombre: "Parcial 2", Tipo: "manual",    Ponderacion: 15, Maximo: 10 },
+  { Nombre: "Proyectos", Tipo: "proyectos", Ponderacion: 30, Maximo: 10 },
+  { Nombre: "Sellos",    Tipo: "participaciones", Ponderacion: 0, Maximo: 10 }
 ];
 
 /** Rubros sugeridos para un proyecto nuevo (tomados de tu hoja Proyectos). */
@@ -282,6 +283,7 @@ function routes_() {
   saveTask:           { auth: "admin", fn: saveTask_, lock: true },
   getReports:         { auth: "admin", fn: () => ({ reports: getReportSheets_() }) },
   createReportSheet:  { auth: "admin", fn: p => createReportSheet(p.reportName) },
+  syncAllAttendance: { auth: "admin", fn: syncAllReportSheets_ },
   // syncAllData ya usa su propio candado
   syncAttendance:     { auth: "admin", fn: synced(p => syncAllData(p.sheetName), bySheet) },
   diagnose:           { auth: "admin", fn: p => diagnoseAttendance_(p.sheetName) },
@@ -1241,49 +1243,77 @@ function createReportSheet(reportName) {
 
 function syncAllData(sheetName) {
   validateReportSheetName_(sheetName);
+  return withScriptLock_(() => syncReportData_(sheetName));
+}
 
+function syncAllReportSheets_() {
   return withScriptLock_(() => {
-    const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
-    const tz = spreadsheet.getSpreadsheetTimeZone();
-    const reportSheet = spreadsheet.getSheetByName(sheetName);
+    const reports = getReportSheets_();
+    if (!reports.length) throw new Error("No se encontraron hojas Reporte_ para sincronizar.");
 
-    if (!reportSheet) {
-      throw new Error(`No se encontró la hoja de reporte "${sheetName}".`);
+    const results = [];
+    const errors = [];
+    reports.forEach(report => {
+      try {
+        const result = syncReportData_(report.name);
+        results.push({ sheetName: report.name, updates: result.updates });
+      } catch (error) {
+        errors.push({ sheetName: report.name, message: error && error.message ? error.message : String(error) });
+      }
+    });
+
+    const updates = results.reduce((sum, result) => sum + result.updates, 0);
+    const lines = [`Sincronización terminada: ${results.length} de ${reports.length} grupos; ${updates} asistencia(s) actualizada(s).`];
+    if (errors.length) {
+      lines.push(`No se pudieron sincronizar ${errors.length} grupo(s):`);
+      errors.forEach(error => lines.push(`- ${error.sheetName}: ${error.message}`));
     }
-
-    // ---- 1. Validar columnas de fecha ----
-    let report = readReport_(reportSheet);
-    const initialDateColumns = detectDateColumns_(report.rawHeaders, report.accountIndex, tz);
-
-    if (initialDateColumns.length === 0) {
-      throw new Error(NO_DATE_COLUMNS_MESSAGE);
-    }
-
-    // ---- 2. Agregar fechas hasta hoy ----
-    const inserted = ensureDatesUntilToday_(reportSheet, report, initialDateColumns, tz);
-    if (inserted.dates.length > 0) {
-      report = readReport_(reportSheet); // la hoja cambió: releer
-    }
-
-    // ---- 3. Registrar asistencias ----
-    const syncResult = report.students.length > 0
-      ? syncAttendance_(spreadsheet, reportSheet, report)
-      : null;
-
-    // ---- 4. Eliminar columnas pasadas con solo Falta / N/D (siempre al final) ----
-    const deletedDates = SETTINGS.DELETE_EMPTY_DATE_COLUMNS
-      ? deleteEmptyDateColumns_(reportSheet, tz)
-      : [];
-
-    return {
-      status: "success",
-      message: buildSyncMessage_(sheetName, syncResult, inserted, deletedDates),
-      updates: syncResult ? syncResult.updates : 0,
-      counts: syncResult ? syncResult.counts : null,
-      addedDates: inserted.dates,
-      deletedDates
-    };
+    return { message: lines.join("\n"), total: reports.length, synced: results.length, updates, errors, results };
   });
+}
+
+function syncReportData_(sheetName) {
+  validateReportSheetName_(sheetName);
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = spreadsheet.getSpreadsheetTimeZone();
+  const reportSheet = spreadsheet.getSheetByName(sheetName);
+
+  if (!reportSheet) {
+    throw new Error(`No se encontró la hoja de reporte "${sheetName}".`);
+  }
+
+  // ---- 1. Validar columnas de fecha ----
+  let report = readReport_(reportSheet);
+  const initialDateColumns = detectDateColumns_(report.rawHeaders, report.accountIndex, tz);
+
+  if (initialDateColumns.length === 0) {
+    throw new Error(NO_DATE_COLUMNS_MESSAGE);
+  }
+
+  // ---- 2. Agregar fechas hasta hoy ----
+  const inserted = ensureDatesUntilToday_(reportSheet, report, initialDateColumns, tz);
+  if (inserted.dates.length > 0) {
+    report = readReport_(reportSheet); // la hoja cambió: releer
+  }
+
+  // ---- 3. Registrar asistencias ----
+  const syncResult = report.students.length > 0
+    ? syncAttendance_(spreadsheet, reportSheet, report)
+    : null;
+
+  // ---- 4. Eliminar columnas pasadas con solo Falta / N/D (siempre al final) ----
+  const deletedDates = SETTINGS.DELETE_EMPTY_DATE_COLUMNS
+    ? deleteEmptyDateColumns_(reportSheet, tz)
+    : [];
+
+  return {
+    status: "success",
+    message: buildSyncMessage_(sheetName, syncResult, inserted, deletedDates),
+    updates: syncResult ? syncResult.updates : 0,
+    counts: syncResult ? syncResult.counts : null,
+    addedDates: inserted.dates,
+    deletedDates
+  };
 }
 
 /**
@@ -2454,7 +2484,7 @@ function isParticipationComponent_(comp) {
 }
 
 function isGradeInputComponent_(comp) {
-  return !!comp && ["manual", "participaciones", "puntos_adicionales"].includes(comp.tipo);
+  return !!comp && ["manual", "tareas", "participaciones", "puntos_adicionales"].includes(comp.tipo);
 }
 
 function applyDynamicSealMaximums_(components, grades) {
@@ -2483,7 +2513,7 @@ function saveComponents_(params) {
     const tipo = cleanText_(c.tipo);
     const ponderacion = toNumberOrNull_(c.ponderacion);
     const component = { nombre, tipo };
-    const maximo = tipo === "manual" && !isParticipationComponent_(component) ? toNumberOrNull_(c.maximo) : 10;
+    const maximo = ["manual", "tareas"].includes(tipo) && !isParticipationComponent_(component) ? toNumberOrNull_(c.maximo) : 10;
 
     if (!nombre) throw new Error(`El componente ${i + 1} no tiene nombre.`);
     if (seen.has(normalizeKey_(nombre))) throw new Error(`Nombre repetido: "${nombre}".`);
@@ -2491,6 +2521,9 @@ function saveComponents_(params) {
     if (!COMPONENT_TYPES.includes(tipo)) throw new Error(`Tipo inválido en "${nombre}".`);
     if (ponderacion === null || ponderacion < 0 || ponderacion > 100) throw new Error(`Ponderación inválida en "${nombre}" (0 a 100).`);
     if (!maximo || maximo <= 0 || maximo > 1000) throw new Error(`Máximo inválido en "${nombre}".`);
+    if (tipo === "tareas" && (maximo % 10 !== 0 || maximo < 10)) {
+      throw new Error(`El máximo de "${nombre}" debe corresponder a entre 1 y 100 tareas de 10 puntos.`);
+    }
     if (isExtraCreditComponent_(component)) {
       extraCreditCount++;
       if (extraCreditCount > 1) throw new Error("Solo se permite un rubro «Puntos Adicionales».");
