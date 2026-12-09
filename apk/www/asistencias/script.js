@@ -1890,8 +1890,8 @@ const Student = {
     let weighted = 0, evaluatedWeight = 0, extraCredit = 0;
     const rows = comps.map(comp => {
       const item = course.items[comp.id] || { score10: null, bonus: 0 };
-      if (item.score10 !== null && item.score10 !== undefined && comp.ponderacion > 0) {
-        if (isExtraCreditComponent(comp)) extraCredit += item.score10 * comp.ponderacion / 100;
+      if (item.score10 !== null && item.score10 !== undefined) {
+        if (isExtraCreditComponent(comp)) extraCredit += item.score10;
         else {
           weighted += item.score10 * comp.ponderacion;
           evaluatedWeight += comp.ponderacion;
@@ -1902,14 +1902,17 @@ const Student = {
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
           typeHint[comp.tipo] ? h("div", { class: "small text-body-secondary", text: typeHint[comp.tipo] }) : null,
           rawText ? h("div", { class: "small text-body-secondary", text: rawText }) : null),
-        h("td", { class: "text-body-secondary", text: isExtraCreditComponent(comp) ? `+${Fmt.num(comp.ponderacion)}% extra` : `${Fmt.num(comp.ponderacion)}%` }),
+        h("td", { class: "text-body-secondary", text: isExtraCreditComponent(comp) ? "Puntos sobre final" : `${Fmt.num(comp.ponderacion)}%` }),
         h("td", {}, Parts.gradeWithBonus(item, comp)));
     });
     const hasBonus = comps.some(c => course.items[c.id] && course.items[c.id].bonus > 0);
+    const totalWeight = comps
+      .filter(comp => !isExtraCreditComponent(comp))
+      .reduce((sum, comp) => sum + (Number(comp.ponderacion) || 0), 0);
     const total = evaluatedWeight ? Math.min(weighted / evaluatedWeight + extraCredit, 10) : null;
     rows.push(h("tr", { class: "fw-bold" },
       h("td", { class: "text-start", text: "Calificación total" }),
-      h("td", {}),
+      h("td", { class: "text-body-secondary", text: `${Fmt.num(totalWeight)}% / ${Fmt.num(evaluatedWeight)}%` }),
       h("td", { class: total === null ? "text-body-secondary" : total < CONFIG.RISK_THRESHOLD ? "text-danger" : "text-success", text: Fmt.grade(total) })));
     return h("div", {},
       h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-cch table-hover mb-0" },
@@ -2874,9 +2877,9 @@ const Admin = {
       return h("th", { class: `col-linked ${visible === false ? "col-hidden" : ""}`, title: `${link ? `Enlazada a ${link.label} · ` : ""}clic para editar la ponderación` },
         h("button", { type: "button", class: "th-link", onclick: () => Admin.weightsModal(focus) }, link ? icon("link-45deg", "me-1") : null, text));
     };
-    const componentTh = comp => h("th", { class: "col-linked text-center", title: `${Fmt.num(comp.ponderacion)}%${isExtraCreditComponent(comp) ? " extra" : ""} · Escala 0–${comp.maximo}` },
+    const componentTh = comp => h("th", { class: "col-linked text-center", title: `${isExtraCreditComponent(comp) ? "Puntos sobre el final" : `${Fmt.num(comp.ponderacion)}%`} · Escala 0–${comp.maximo}` },
       h("button", { type: "button", class: "th-link", onclick: () => Admin.weightsModal(comp.id) }, icon("sliders", "me-1"), comp.nombre),
-      h("div", { class: "small fw-normal text-body-secondary" }, `${Fmt.num(comp.ponderacion)}%${isExtraCreditComponent(comp) ? " extra" : ""}`));
+      h("div", { class: "small fw-normal text-body-secondary" }, isExtraCreditComponent(comp) ? "Sobre el final" : `${Fmt.num(comp.ponderacion)}%`));
 
     // Chips de triaje «Necesitan atención» (filtran en el cliente, sin pedir nada).
     const counts = {
@@ -3775,7 +3778,7 @@ const Admin = {
   tabWeights(content, opts = {}) {
     const g = Admin.group;
     const appliedWeights = g.components.length
-      ? g.components.map(c => `${c.nombre}: ${Fmt.num(c.ponderacion)}%${isExtraCreditComponent(c) ? " extra" : ""}`).join(" · ")
+      ? g.components.map(c => `${c.nombre}: ${isExtraCreditComponent(c) ? "puntos sobre el final" : `${Fmt.num(c.ponderacion)}%`}`).join(" · ")
       : "Ninguna guardada";
     const fresh = () => g.components.map(c => ({ id: c.id, nombre: c.nombre, tipo: componentRubricType(c), ponderacion: c.ponderacion, maximo: c.maximo, fuente: c.fuente || "" }));
     // En la pestaña el borrador sobrevive al cambiar de pestaña; en el modal siempre parte de lo guardado
@@ -3801,7 +3804,6 @@ const Admin = {
       const extraComponents = draft.filter(isExtraCreditComponent);
       const participationComponents = draft.filter(isParticipationComponent);
       const sum = draft.filter(c => !isExtraCreditComponent(c)).reduce((s, c) => s + (Number(c.ponderacion) || 0), 0);
-      const extraWeight = extraComponents.reduce((s, c) => s + (Number(c.ponderacion) || 0), 0);
       sumText.textContent = `${Fmt.num(sum)}%`;
       sumBar.style.width = `${Math.min(sum, 100)}%`;
       const exact = Math.abs(sum - 100) < 0.001;
@@ -3813,7 +3815,6 @@ const Admin = {
       if (draft.some(c => isTaskComponent(c) && (!Number.isInteger(Number(c.maximo) / 10) || Number(c.maximo) < 10 || Number(c.maximo) > 1000))) {
         errors.push("Tareas debe tener un máximo de 1 a 100 tareas, con 10 puntos por tarea.");
       }
-      const notes = extraWeight > 0 ? [`+${Fmt.num(extraWeight)}% extra (no cuenta en el 100 % base).`] : [];
       const ids = new Set(draft.map(c => c.id).filter(Boolean));
       const gone = (g.columns || []).filter(l => l.tipo === "componente" && !ids.has(l.ref)).map(l => l.columna);
       const fresh = draft.filter(c => !c.id && c.nombre.trim()).map(c => c.nombre.trim());
@@ -3826,7 +3827,7 @@ const Admin = {
             `«${l.columna}» muestra un proyecto en el reporte, pero no cuenta en la calificación. Agrega un componente llamado «${l.columna}» de tipo «Proyectos en equipo» con su %: tomará esa misma columna y ese proyecto.`))));
       sumBar.className = `progress-bar ${exact ? "bg-success" : sum > 100 ? "bg-danger" : "bg-warning"}`;
       sumHint.className = `small fw-semibold ms-2 ${errors.length ? "text-danger" : "text-body-secondary"}`;
-      sumHint.textContent = [...errors, ...notes].join(" · ");
+      sumHint.textContent = errors.join(" · ");
       saveBtn.disabled = errors.length > 0;
       sealHelp.forEach((component, button) => {
         const oldPopover = bootstrap.Popover.getInstance(button);
@@ -3854,7 +3855,7 @@ const Admin = {
         }, icon("info-circle")) : null;
         if (sealInfo) sealHelp.set(sealInfo, c);
         const scaleNote = isExtra ? h("div", { class: "small text-body-secondary mt-1" },
-          "Captura de 0 a 10; su ponderación se suma aparte del 100 % base. Selecciona «Puntos Adicionales» en Tipo.")
+          "Captura de 0 a 10; estos puntos se suman directamente a la calificación final. No tiene ponderación.")
         : isSello ? h("div", { class: "small text-body-secondary mt-1" },
           `Máximo disponible: ${Fmt.num(c.maximo)}`, sealInfo)
         : isTareas ? h("div", { class: "small text-body-secondary mt-1" },
@@ -3878,14 +3879,16 @@ const Admin = {
           `En General → Capturar calificaciones se escribe de 0 a ${c.maximo}. `,
           h("button", { type: "button", class: "btn btn-link btn-sm p-0 align-baseline", onclick: () => { c.maximo = 10; draw(); } }, "Capturar de 0 a 10")) : null;
         return h("div", { class: `card card-soft comp-row ${opts.focusId && c.id === opts.focusId ? "comp-focus" : ""}`, dataset: { compRow: c.id || "" } }, h("div", { class: "card-body p-2" }, h("div", { class: "row g-2 align-items-center" },
-          h("div", { class: "col-12 col-md-5" }, h("input", { class: "form-control form-control-sm", value: c.nombre, placeholder: "Nombre (ej. Parcial 1, Proyecto de lectura)", "aria-label": "Nombre", maxlength: "60", oninput: e => { const wasSello = isParticipationComponent(c); const wasExtra = isExtraCreditComponent(c); const wasTareas = isTaskComponent(c); c.nombre = e.target.value; if (c.tipo === "manual" && isParticipationComponent(c)) c.tipo = "participaciones"; if (c.tipo === "manual" && isExtraCreditComponent(c)) c.tipo = "puntos_adicionales"; if (c.tipo === "manual" && isTaskComponent(c)) c.tipo = "tareas"; if (wasSello !== isParticipationComponent(c) || wasExtra !== isExtraCreditComponent(c) || wasTareas !== isTaskComponent(c)) { draw(); list.querySelectorAll("input[aria-label='Nombre']")[i].focus(); } else updateSum(); } }), scaleNote),
+          h("div", { class: "col-12 col-md-5" }, h("input", { class: "form-control form-control-sm", value: c.nombre, placeholder: "Nombre (ej. Parcial 1, Proyecto de lectura)", "aria-label": "Nombre", maxlength: "60", oninput: e => { const wasSello = isParticipationComponent(c); const wasExtra = isExtraCreditComponent(c); const wasTareas = isTaskComponent(c); c.nombre = e.target.value; if (c.tipo === "manual" && isParticipationComponent(c)) c.tipo = "participaciones"; if (c.tipo === "manual" && isExtraCreditComponent(c)) { c.tipo = "puntos_adicionales"; c.ponderacion = 0; } if (c.tipo === "manual" && isTaskComponent(c)) c.tipo = "tareas"; if (wasSello !== isParticipationComponent(c) || wasExtra !== isExtraCreditComponent(c) || wasTareas !== isTaskComponent(c)) { draw(); list.querySelectorAll("input[aria-label='Nombre']")[i].focus(); } else updateSum(); } }), scaleNote),
           h("div", { class: "col-12 col-md-3" }, h("select", {
             class: "form-select form-select-sm", "aria-label": "Tipo",
-            onchange: e => { c.tipo = e.target.value; c.maximo = c.tipo === "tareas" ? 100 : 10; if (c.tipo !== "examen") c.fuente = ""; draw(); }
+            onchange: e => { c.tipo = e.target.value; c.maximo = c.tipo === "tareas" ? 100 : 10; if (c.tipo === "puntos_adicionales") c.ponderacion = 0; if (c.tipo !== "examen") c.fuente = ""; draw(); }
           }, Object.entries(types).map(([v, t]) => h("option", { value: v, selected: c.tipo === v, text: t })))),
-          h("div", { class: "col-6 col-md-2" }, h("div", { class: "input-group input-group-sm" },
-            h("input", { class: "form-control", type: "number", min: "0", max: "100", step: "any", value: c.ponderacion, "aria-label": "Ponderación", oninput: e => { c.ponderacion = e.target.value; updateSum(); } }),
-            h("span", { class: "input-group-text", text: isExtra ? "% extra" : "%" }))),
+          h("div", { class: "col-6 col-md-2" }, isExtra
+            ? h("div", { class: "form-control-plaintext form-control-sm text-body-secondary", text: "Sin ponderación" })
+            : h("div", { class: "input-group input-group-sm" },
+              h("input", { class: "form-control", type: "number", min: "0", max: "100", step: "any", value: c.ponderacion, "aria-label": "Ponderación", oninput: e => { c.ponderacion = e.target.value; updateSum(); } }),
+              h("span", { class: "input-group-text", text: "%" })))),
           h("div", { class: "col-6 col-md-2 text-end" },
             h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", title: "Subir", disabled: i === 0, onclick: () => { [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]]; draw(); } }, icon("arrow-up")),
             h("button", { class: "btn btn-sm btn-outline-secondary ms-1", type: "button", title: "Bajar", disabled: i === draft.length - 1, onclick: () => { [draft[i + 1], draft[i]] = [draft[i], draft[i + 1]]; draw(); } }, icon("arrow-down")),
@@ -3938,7 +3941,7 @@ const Admin = {
           h("summary", { class: "fw-semibold", text: "Ver detalle de la evaluación" }),
           h("p", { class: "mt-2 mb-0" },
           "Cada componente vale el % que le pongas y entre todos deben sumar 100 % (= 10). Ej.: Parcial 1 al 40 % con 8 aporta 3.2. ",
-          "«Puntos Adicionales» se selecciona en Tipo, se captura de 0 a 10 y su % se suma aparte del 100 % base (10 % con 10 añade 1 punto; máximo final 10). ",
+          "«Puntos Adicionales» se selecciona en Tipo, se captura de 0 a 10 y se suma directamente a la calificación final (máximo final 10). No requiere porcentaje. ",
           "«Participaciones/Sellos» se selecciona en Tipo, permite una columna por grupo y toma automáticamente como máximo el mayor valor capturado; cada valor se normaliza a 10 antes de aplicar su ponderación. ",
           "«Tareas» = captura el puntaje total obtenido; configura el número máximo de tareas, cada una vale 10 puntos, y el total se normaliza antes de aplicar su ponderación. ",
           "«Manual» = lo capturas tú desde General → Capturar calificaciones, de 0 a 10. ",
@@ -4854,7 +4857,7 @@ const Admin = {
         ? h("table", { class: "table table-sm table-cch mb-0" },
             h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Componente" }), h("th", { text: "Peso" }), h("th", { text: "Calif." }))),
             h("tbody", {}, gr.components.map(cp => h("tr", {},
-              h("td", { class: "text-start", text: cp.nombre }), h("td", { class: "text-body-secondary", text: isExtraCreditComponent(cp) ? `+${Fmt.num(cp.ponderacion)}% extra` : `${Fmt.num(cp.ponderacion)}%` }),
+              h("td", { class: "text-start", text: cp.nombre }), h("td", { class: "text-body-secondary", text: isExtraCreditComponent(cp) ? "Puntos sobre final" : `${Fmt.num(cp.ponderacion)}%` }),
               h("td", {}, Parts.gradeWithBonus(gr.items[cp.id], cp)))),
               h("tr", { class: "fw-bold" }, h("td", { class: "text-start", text: "Promedio actual" }), h("td", {}), h("td", { text: Fmt.grade(gr.final) }))))
         : h("p", { class: "small text-body-secondary mb-0", text: "Sin ponderaciones." });

@@ -2360,7 +2360,7 @@ function syncRollCallLog_(idCurso, dateKey, marks, tz) {
 // Calificación final (estricta, lo no evaluado cuenta 0):
 //   Σ(calif10 × ponderación base) / Σ(todas las ponderaciones base)
 // «Puntos Adicionales» queda fuera de ambas sumas y agrega
-//   calif10 × ponderación / 100 puntos al resultado.
+//   directamente su calificación sobre 10 al resultado final.
 // ============================================================
 
 // ---------- Asistencia leída de la hoja Reporte_* ----------
@@ -2511,8 +2511,8 @@ function saveComponents_(params) {
   const newRows = list.map((c, i) => {
     const nombre = cleanText_(c.nombre).slice(0, 60);
     const tipo = cleanText_(c.tipo);
-    const ponderacion = toNumberOrNull_(c.ponderacion);
     const component = { nombre, tipo };
+    const ponderacion = isExtraCreditComponent_(component) ? 0 : toNumberOrNull_(c.ponderacion);
     const maximo = ["manual", "tareas"].includes(tipo) && !isParticipationComponent_(component) ? toNumberOrNull_(c.maximo) : 10;
 
     if (!nombre) throw new Error(`El componente ${i + 1} no tiene nombre.`);
@@ -2563,7 +2563,7 @@ function saveComponents_(params) {
     message: (Math.abs(total - 100) < 0.001
       ? "Ponderaciones guardadas ✅"
       : `Guardado. Ojo: las ponderaciones base suman ${total}% (se normalizan al calcular).`) +
-      (extra && extra.Ponderacion > 0 ? ` «${extra.Nombre}» aporta ${extra.Ponderacion}% adicional.` : "") +
+      (extra ? ` «${extra.Nombre}» suma sus puntos directamente a la calificación final.` : "") +
       (notes.length ? " " + notes.join(" ") : "")
   };
 }
@@ -2701,7 +2701,7 @@ function computeCourse_(idCurso, onlyCuenta) {
   const students = roster.map(student => {
     const att = attendance && attendance.rows[student.cuenta];
     const items = {};
-    // Puntos Adicionales aporta score10 × ponderación / 100, sin entrar al peso base.
+    // Puntos Adicionales aporta score10 directamente, sin entrar al peso base.
     let weighted = 0, evaluatedWeight = 0, extraCredit = 0;
 
     components.forEach(comp => {
@@ -2737,8 +2737,8 @@ function computeCourse_(idCurso, onlyCuenta) {
       const raw = base === null ? null : Math.min(base + bonusPoints, comp.maximo);
       const score10 = raw === null ? null : raw / comp.maximo * 10;
 
-      if (score10 !== null && comp.ponderacion > 0) {
-        if (isExtraCreditComponent_(comp)) extraCredit += score10 * comp.ponderacion / 100;
+      if (score10 !== null) {
+        if (isExtraCreditComponent_(comp)) extraCredit += score10;
         else {
           weighted += score10 * comp.ponderacion;
           evaluatedWeight += comp.ponderacion;
