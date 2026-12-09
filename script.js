@@ -1656,7 +1656,8 @@ const Student = {
     let weighted = 0, evaluatedWeight = 0, extraCredit = 0;
     const rows = comps.map(comp => {
       const item = course.items[comp.id] || { score10: null, bonus: 0 };
-      if (item.score10 !== null && item.score10 !== undefined) {
+      const isEvaluated = item.score10 !== null && item.score10 !== undefined;
+      if (isEvaluated) {
         if (isExtraCreditComponent(comp)) extraCredit += item.score10;
         else {
           weighted += item.score10 * comp.ponderacion;
@@ -1668,17 +1669,14 @@ const Student = {
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
           typeHint[comp.tipo] ? h("div", { class: "small text-body-secondary", text: typeHint[comp.tipo] }) : null,
           rawText ? h("div", { class: "small text-body-secondary", text: rawText }) : null),
-        h("td", { class: "text-body-secondary", text: isExtraCreditComponent(comp) ? "Puntos sobre final" : `${Fmt.num(comp.ponderacion)}%` }),
+        h("td", { class: "text-body-secondary", text: isExtraCreditComponent(comp) ? "Puntos sobre final" : `${Fmt.num(comp.ponderacion)}% / ${Fmt.num(isEvaluated ? comp.ponderacion : 0)}%` }),
         h("td", {}, Parts.gradeWithBonus(item, comp)));
     });
     const hasBonus = comps.some(c => course.items[c.id] && course.items[c.id].bonus > 0);
-    const totalWeight = comps
-      .filter(comp => !isExtraCreditComponent(comp))
-      .reduce((sum, comp) => sum + (Number(comp.ponderacion) || 0), 0);
     const total = evaluatedWeight ? Math.min(weighted / evaluatedWeight + extraCredit, 10) : null;
     rows.push(h("tr", { class: "fw-bold" },
       h("td", { class: "text-start", text: "Calificación total" }),
-      h("td", { class: "text-body-secondary", text: `${Fmt.num(totalWeight)}% / ${Fmt.num(evaluatedWeight)}%` }),
+      h("td", {}),
       h("td", { class: total === null ? "text-body-secondary" : total < CONFIG.RISK_THRESHOLD ? "text-danger" : "text-success", text: Fmt.grade(total) })));
     return h("div", {},
       h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-cch table-hover mb-0" },
