@@ -2510,8 +2510,8 @@ const Admin = {
           if (view === "grades") {
             return h("tr", {}, cuenta, Admin.nameCell(s),
               g.components.map(comp => gradeCell(s, comp)),
-              h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
-              h("td", { class: `fw-semibold sticky-right cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
+              h("td", { class: `final-cell cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
+              h("td", { class: `fw-semibold cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
           }
           Parts.applyFaltas(cuenta, s.counts && s.counts.falta);
           const r = Parts.risk(s);
@@ -2528,8 +2528,8 @@ const Admin = {
             dateCols.map(x => Parts.statusCell(s.statuses[x.i], x.d.label)),
             reportCells,
             standaloneComponents.map(comp => gradeCell(s, comp)),
-            h("td", { class: `final-cell sticky-right cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
-            h("td", { class: `fw-semibold sticky-right cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
+            h("td", { class: `final-cell cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
+            h("td", { class: `fw-semibold cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
         });
       const colspan = view === "grades" ? 4 + g.components.length : 8 + dateCols.length + otherCols.length + standaloneComponents.length;
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
@@ -2618,16 +2618,16 @@ const Admin = {
     tableHead.replaceChildren(view === "grades"
       ? h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
         g.components.map(componentTh),
-        th("Calificación", true, "sticky-right cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", true, "sticky-right cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
+        th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
+        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
       : h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
         th("⚠", true, "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
         th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
         dateCols.map(x => th(x.d.label, x.d.visible)),
         otherCols.map(x => linkTh(x.o.label, x.o.visible)),
         standaloneComponents.map(componentTh),
-        th("Calificación", true, "sticky-right cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", true, "sticky-right cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6")));
+        th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
+        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6")));
     draw();
     content.replaceChildren(h("div", { class: "table-wrap" }, table));
   },
