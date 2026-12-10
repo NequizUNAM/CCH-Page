@@ -212,7 +212,6 @@ body {
   position: sticky; top: 0; z-index: 3;
   background: var(--navy2); color: #fff; font-weight: 700; font-size: .8rem; border-color: #26357a;
 }
-.table-cch thead th.col-hidden { background: #475569; font-style: italic; }
 .table-cch .sticky-col { position: sticky; left: 0; z-index: 2; box-shadow: 1px 0 0 var(--line); }
 .table-cch thead .sticky-col { z-index: 4; background: var(--navy); }
 .table-cch td.text-start, .table-cch th.text-start { text-align: left; }
@@ -354,6 +353,10 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 .ev-form { overflow: hidden; }
 .overview-section + .overview-section { border-top: 1px dashed var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
 .overview-title { font-size: .8rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--acc); margin-bottom: .75rem; }
+.overview-collapsible > .overview-title { display: flex; align-items: center; cursor: pointer; list-style: none; }
+.overview-collapsible > .overview-title::-webkit-details-marker { display: none; }
+.overview-chevron { margin-left: auto; transition: transform .2s ease; }
+.overview-collapsible[open] .overview-chevron { transform: rotate(180deg); }
 #view-student #stu-content { font-family: Arial, sans-serif; font-size: 12pt; }
 #view-student #stu-content .overview-title { font-size: 1rem; }
 #view-student #stu-content .table-cch { font-size: 12pt; }

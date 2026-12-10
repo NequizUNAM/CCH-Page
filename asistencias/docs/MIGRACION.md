@@ -114,11 +114,11 @@ En **AppSheet**: Data → Course → **Regenerate schema**. Pon `Hoja_Reporte` c
 | Estatus de alumno (Acta, Reprobado, MR…) | `STUDENT_STATUSES` (value = lo que va en la hoja, label = lo que ves) |
 | Volver a usar Retardo | `USE_RETARDO = true` |
 
-## Columnas del reporte: visibles y enlazadas
+## Columnas del reporte: orden y enlaces
 
 En la web, pestaña **General → botón «Columnas»**:
 
-- **Visible:** el interruptor escribe «Visible» u «Oculto» en la fila 1 de la hoja `Reporte_` y controla la visibilidad en la tabla del profesor. No oculta asistencias en el perfil del alumno: el alumno siempre ve todas sus asistencias y ponderaciones. Las fechas se ocultan o muestran para el profesor con un clic; **las fechas nuevas siempre se crean Visibles**. También puedes escribirlo a mano en la fila 1.
+- La tabla del profesor siempre muestra todas las columnas; ya no hay controles para ocultarlas. Las marcas «Visible» u «Oculto» que ya existan en la fila 1 de `Reporte_` se conservan; las columnas nuevas se crean como «Visible». El perfil del alumno mantiene la vista ya definida: todas sus asistencias y ponderaciones.
 - **Orden ↑ ↓:** mueve la columna en la hoja al presionar Guardar (con sus datos).
 - **Borrar 🗑:** se borra de la hoja al momento. Si está vacía se borra directo; si tiene datos aparece un aviso con cuántos tiene y el botón «Sí, borrar». No se puede deshacer (usa Archivo → Historial de versiones si te equivocas).
 - **Agregar columna:** se crea al final de la hoja, como Visible; después enlázala o déjala para escribir a mano.
