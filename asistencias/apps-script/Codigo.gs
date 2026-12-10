@@ -3627,7 +3627,7 @@ function studentCourseIds_(cuenta) {
 
 /**
  * Todo lo de un alumno en un grupo: asistencia, calificaciones y proyectos.
- * opts.admin = true incluye columnas ocultas del reporte.
+ * opts.admin = true incluye evidencia administrativa de proyectos.
  */
 function buildStudentCourse_(idCurso, cuenta, opts) {
   const admin = !!(opts && opts.admin);
@@ -3637,8 +3637,8 @@ function buildStudentCourse_(idCurso, cuenta, opts) {
   const att = result.attendance;
   const row = att && att.rows[cuenta];
 
-  const dates = att ? att.dates.map((d, i) => ({ d, i })).filter(x => admin || x.d.visible) : [];
-  const others = att ? att.others.map((o, i) => ({ o, i })).filter(x => admin || x.o.visible) : [];
+  const dates = att ? att.dates.map((d, i) => ({ d, i })) : [];
+  const others = att ? att.others.map((o, i) => ({ o, i })) : [];
 
   const projects = result.projects.list.map(p => {
     const orderedTeams = result.projects.teams
