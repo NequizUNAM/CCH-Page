@@ -2120,6 +2120,7 @@ const Student = {
               h("div", { class: "small text-body-secondary", text: `${ev.grupo} · ${Fmt.date(ev.enviado)}` }),
               ev.url ? h("a", { class: "btn btn-sm btn-outline-primary mt-2", href: ev.url, target: "_blank", rel: "noopener noreferrer" }, icon("file-earmark-pdf", "me-1"), ev.archivo || "Abrir PDF") : null,
               ev.estado === "Aplicada" ? h("div", { class: "ev-points mt-3" }, h("span", { class: "fs-4 fw-bold", text: `+${Fmt.num(ev.puntos)}` }), h("span", { class: "small ms-2", text: `en ${ev.componente || "un examen"}` })) : null,
+              ev.estado === "Rechazada" && ev.nota ? h("div", { class: "alert alert-danger py-2 px-3 small mt-3 mb-0" }, h("strong", { text: "Nota del profesor: " }), ev.nota) : null,
               null)));
         }))
       : UI.empty("trophy", "Aún no registras actividades.");
@@ -4738,7 +4739,7 @@ const Admin = {
     const comp = h("select", { class: "form-select form-select-sm", "aria-label": "Sumar a" },
       h("option", { value: "", text: comps.length ? "Sumar a…" : "Sin componentes manuales" }),
       comps.map(c => h("option", { value: c.id, selected: ev.componentId === c.id, text: `${c.nombre} (/${c.maximo})` })));
-    const note = h("input", { class: "form-control form-control-sm", maxlength: "500", value: ev.nota || "", placeholder: "Nota interna (el alumno no la ve)", "aria-label": "Nota interna" });
+    const note = h("input", { class: "form-control form-control-sm", maxlength: "500", value: ev.nota || "", placeholder: "Visible para el alumno si rechazas", "aria-label": "Nota para el alumno en caso de rechazo" });
     const act = (estado, btn) => async () => {
       try {
         const r = await UI.busy(btn, () => Api.call("reviewEvidence", { id: ev.id, estado, puntos: points.value, componentId: comp.value, nota: note.value }, "admin"));

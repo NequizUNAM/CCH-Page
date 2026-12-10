@@ -3506,7 +3506,8 @@ function evidenceForStudent_(cuenta) {
       tipo: e.tipo, titulo: e.titulo, descripcion: e.descripcion, archivo: e.archivo,
       url: /^https?:\/\/drive\.google\.com\//i.test(e.url) ? "" : e.url,
       enviado: e.enviado, estado: e.estado, puntos: e.puntos,
-      componente: compNames[e.componentId] || "", aplicado: e.aplicado, nota: e.nota
+      componente: compNames[e.componentId] || "", aplicado: e.aplicado,
+      nota: e.estado === "Rechazada" ? e.nota : ""
     }))
     .sort((a, b) => b.enviado.localeCompare(a.enviado));
 }
@@ -3556,7 +3557,7 @@ function reviewEvidence_(params) {
 
   const row = evidence._ref;
   row.Estado = estado;
-  row.Nota = cleanText_(params.nota).slice(0, 500);
+  row.Nota = estado === "Rechazada" ? cleanText_(params.nota).slice(0, 500) : "";
 
   if (estado === "Aplicada") {
     const comp = applyDynamicSealMaximums_(componentsFor_(evidence.idCurso), gradesFor_(evidence.idCurso))
@@ -3713,7 +3714,7 @@ function studentData_(params, ctx) {
     student: { cuenta, nombre: studentNames_()[cuenta] || "" },
     courses,
     links: linksFor_(ids),
-    evidences: evidenceForStudent_(cuenta).map(e => { const copy = Object.assign({}, e); delete copy.nota; return copy; }),
+    evidences: evidenceForStudent_(cuenta),
     evidenceTypes: SETTINGS.EVIDENCE_TYPES,
     maxFileMb: SETTINGS.MAX_FILE_MB,
     maxTeamSize: SETTINGS.MAX_TEAM_SIZE,
