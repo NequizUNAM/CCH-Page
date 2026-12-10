@@ -35,7 +35,6 @@ const Prefs = {
     theme: "light",         // light | auto | dark
     compact: false,         // tablas compactas
     rows: 60,               // alumnos visibles por tabla antes del scroll (0 = todos)
-    showHidden: true,       // admin: mostrar columnas "Oculto" del reporte
     remember: false,        // recordar el número de cuenta del alumno
     cuenta: "",
     stuTab: "avance",
@@ -1472,7 +1471,6 @@ const App = {
           if (key === "remember" && !e.target.checked) Prefs.set("cuenta", "");
           if (key === "cache" && !e.target.checked) Cache.clear();
           document.body.classList.toggle("compact", !!Prefs.get("compact"));
-          if (key === "showHidden" && Session.get("admin")) Admin.renderTab();
         }
       }),
       h("label", { class: "form-check-label", for: `pref-${key}`, text: label }),
@@ -1490,7 +1488,6 @@ const App = {
       h("div", { class: "mb-3" }, h("label", { class: "form-label", for: "pref-rows", text: "Alumnos visibles por tabla" }), rowsSel),
       sw("compact", "Tablas compactas"),
       sw("remember", "Recordar mi número de cuenta", "Útil en tu celular; no lo actives en computadoras compartidas."),
-      sw("showHidden", "Admin: mostrar columnas «Oculto» del reporte", "Se ven en gris; solo afecta la tabla del profesor."),
       sw("cache", "Admin: carga instantánea (guardar datos en este equipo)", "Abre el panel con lo último que viste y actualiza en segundo plano. Se borra al presionar Salir. Desactívalo en computadoras compartidas."),
       h("button", {
         class: "btn btn-sm btn-outline-danger", type: "button",
@@ -1608,6 +1605,9 @@ const Student = {
   renderOverview(course) {
     const section = (title, iconName, ...children) => h("section", { class: "overview-section" },
       h("h2", { class: "overview-title" }, icon(iconName, "me-2"), title), ...children);
+    const teams = h("details", { class: "overview-section overview-collapsible" },
+      h("summary", { class: "overview-title" }, icon("people", "me-2"), "Equipos", icon("chevron-down", "overview-chevron")),
+      Student.renderTeams(course));
     return h("div", { class: "card card-soft overview-card" },
       h("div", { class: "card-header overview-header" },
         h("div", { class: "fw-semibold", text: course.label }),
@@ -1615,7 +1615,7 @@ const Student = {
       h("div", { class: "card-body" },
         section("Mis asistencias", "calendar-check", Student.renderAttendance(course)),
         section("Calificaciones", "bar-chart", Student.renderGrades(course)),
-        section("Equipos", "people", Student.renderTeams(course))));
+        teams));
   },
 
   renderAttendance(course) {
@@ -2397,13 +2397,12 @@ const Admin = {
       return;
     }
 
-    const showHidden = Prefs.get("showHidden");
-    const dateCols = att.dates.map((d, i) => ({ d, i })).filter(x => showHidden || x.d.visible);
+    const dateCols = att.dates.map((d, i) => ({ d, i }));
     const summaryLinks = new Set((g.columns || [])
       .filter(link => link.tipo === "entero" && ["calificacion", "siae"].includes(Fmt.normalize(link.columna)))
       .map(link => Fmt.normalize(link.columna)));
     const otherCols = att.others.map((o, i) => ({ o, i }))
-      .filter(x => (showHidden || x.o.visible) && !summaryLinks.has(Fmt.normalize(x.o.label)));
+      .filter(x => !summaryLinks.has(Fmt.normalize(x.o.label)));
     const view = Prefs.get("attView") === "grades" ? "grades" : "all";
     const componentByColumn = new Map();
     (g.columns || []).filter(l => l.tipo === "componente").forEach(link => {
@@ -2534,13 +2533,13 @@ const Admin = {
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
     };
 
-    const th = (text, visible, cls = "", title = null) => h("th", { class: `${cls} ${visible === false ? "col-hidden" : ""}`, title: title || (visible === false ? "Oculto en el reporte" : null), text });
+    const th = (text, cls = "", title = null) => h("th", { class: cls, title, text });
     // Encabezado de columna (no fecha) → clic abre la ponderación en un modal, resaltando su componente
-    const linkTh = (text, visible) => {
+    const linkTh = text => {
       const link = (g.columns || []).find(l => Fmt.normalize(l.columna) === Fmt.normalize(text));
       const project = link && link.tipo === "proyecto" ? (g.projects || []).find(p => p.id === link.ref) : null;
       const focus = !link ? null : link.tipo === "componente" ? link.ref : project ? project.componentId : null;
-      return h("th", { class: `col-linked ${visible === false ? "col-hidden" : ""}`, title: `${link ? `Enlazada a ${link.label} · ` : ""}clic para editar la ponderación` },
+      return h("th", { class: "col-linked", title: `${link ? `Enlazada a ${link.label} · ` : ""}clic para editar la ponderación` },
         h("button", { type: "button", class: "th-link", onclick: () => Admin.weightsModal(focus) }, link ? icon("link-45deg", "me-1") : null, text));
     };
     const componentTh = comp => h("th", { class: "col-linked text-center", title: `${isExtraCreditComponent(comp) ? "Puntos sobre el final" : `${Fmt.num(comp.ponderacion)}%`} · Escala 0–${comp.maximo}` },
@@ -2609,21 +2608,21 @@ const Admin = {
           viewButton("grades", "2-circle", "Ponderaciones", "Mostrar solo los campos de calificación")),
         captureButton,
         saveBtn,
-        h("button", { class: "btn btn-sm btn-outline-dark", type: "button", title: "Visibilidad y enlaces de columnas del reporte", onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.columnsModal(); } } }, icon("layout-three-columns", "me-1"), "Columnas"),
+        h("button", { class: "btn btn-sm btn-outline-dark", type: "button", title: "Administrar columnas del reporte", onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.columnsModal(); } } }, icon("layout-three-columns", "me-1"), "Columnas"),
         moreOptionsButton),
       h("div", { class: "d-flex flex-wrap align-items-center gap-2 small" },
         h("span", { class: "fw-semibold text-body-secondary", text: "Necesitan atención:" }), ...chips)));
 
     tableHead.replaceChildren(view === "grades"
-      ? h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
+      ? h("tr", {}, th("Cuenta", "sticky-col"), th("Nombre", "text-start sticky-col sticky-name"),
         orderedComponents.map(componentTh),
-        th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
-      : h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
-        th("⚠", true, "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
-        th("F", true), th("J", true), th("%", true, "", "Porcentaje de asistencia"),
-        dateCols.map(x => th(x.d.label, x.d.visible)),
-        otherCols.map(x => linkTh(x.o.label, x.o.visible)),
+        th("Calificación", "cap-final", "Promedio actual de los componentes evaluados"),
+        th("SIAE", "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
+      : h("tr", {}, th("Cuenta", "sticky-col"), th("Nombre", "text-start sticky-col sticky-name"),
+        th("⚠", "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
+        th("F"), th("J"), th("%", "", "Porcentaje de asistencia"),
+        dateCols.map(x => th(x.d.label)),
+        otherCols.map(x => linkTh(x.o.label)),
         standaloneComponents.map(componentTh),
         th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
         th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6")));
@@ -2878,7 +2877,6 @@ const Admin = {
 
     const makeRow = c => {
       const state = { name: c.name, visible: c.visible, link: c.link || c.suggested || null };
-      const sw = h("input", { class: "form-check-input", type: "checkbox", role: "switch", checked: c.visible, "aria-label": `Visible ${c.name}`, onchange: e => { state.visible = e.target.checked; } });
       const sel = h("select", { class: "form-select form-select-sm", "aria-label": `Enlace de ${c.name}`, onchange: e => {
         const o = info.options.find(x => key(x) === e.target.value);
         state.link = o ? { tipo: o.tipo, ref: o.ref } : null;
@@ -2888,7 +2886,6 @@ const Admin = {
       const actions = h("td", { class: "text-nowrap" });
       const tr = h("tr", {},
         h("td", { class: "text-start fw-semibold", text: c.name }),
-        h("td", {}, h("div", { class: "form-check form-switch d-flex justify-content-center mb-0" }, sw)),
         h("td", { class: "text-start", style: { minWidth: "240px" } }, sel,
           !c.link && c.suggested ? h("div", { class: "small text-success mt-1" }, icon("magic", "me-1"), "Sugerido; se aplica al guardar") : null),
         actions);
@@ -2950,23 +2947,17 @@ const Admin = {
     const withComp = h("input", { class: "form-check-input", type: "checkbox", id: "col-with-comp", checked: true });
 
     const dates = info.dates.map(d => ({ key: d.key, visible: d.visible }));
-    const dateChips = h("div", { class: "d-flex flex-wrap gap-1" }, info.dates.map((d, i) => {
-      const b = h("button", { type: "button", class: `btn btn-sm ${d.visible ? "btn-outline-primary" : "btn-outline-secondary opacity-50"}`, title: d.visible ? "Visible (clic para ocultar)" : "Oculta (clic para mostrar)", text: d.label });
-      b.addEventListener("click", () => { dates[i].visible = !dates[i].visible; b.className = `btn btn-sm ${dates[i].visible ? "btn-outline-primary" : "btn-outline-secondary opacity-50"}`; });
-      return b;
-    }));
 
     body.replaceChildren(
-      h("p", { class: "small text-body-secondary" }, "Hoja ", h("b", { text: info.sheetName }), ". «Visible» = lo ven los alumnos (fila 1 de la hoja). Al enlazar, la columna se llena sola con los datos de la web. ",
+      h("p", { class: "small text-body-secondary" }, "Hoja ", h("b", { text: info.sheetName }), ". La tabla del profesor muestra todas las columnas. Al enlazar, la columna se llena sola con los datos de la web. ",
         "↑ ↓ cambian el orden en la hoja al guardar; 🗑 borra la columna de la hoja al momento (si tiene datos te pregunta antes) y, si es de un componente, también lo quita de la ponderación."),
       notice,
       h("div", { class: "table-wrap auto-h mb-2" }, h("table", { class: "table table-sm table-cch mb-0" },
-        h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Columna" }), h("th", { text: "Visible" }), h("th", { class: "text-start", text: "Se llena con" }), h("th", { text: "Orden / borrar" }))),
+        h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Columna" }), h("th", { class: "text-start", text: "Se llena con" }), h("th", { text: "Orden / borrar" }))),
         tbody)),
       h("div", { class: "d-flex flex-wrap align-items-center gap-3 mb-3" },
         h("div", { class: "input-group input-group-sm", style: { maxWidth: "420px" } }, newName, addBtn),
-        h("div", { class: "form-check small mb-0" }, withComp, h("label", { class: "form-check-label", for: "col-with-comp", text: "Crear también su componente en Ponderación (0 %)" }))),
-      h("div", { class: "small fw-semibold mb-1", text: "Fechas (clic para mostrar/ocultar; las nuevas siempre salen visibles)" }), dateChips);
+        h("div", { class: "form-check small mb-0" }, withComp, h("label", { class: "form-check-label", for: "col-with-comp", text: "Crear también su componente en Ponderación (0 %)" }))));
 
     $("modal-generic").addEventListener("hidden.bs.modal", () => { if (changedSheet && !saved) Admin.loadGroup(); }, { once: true });
     let saved = false;
