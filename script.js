@@ -2419,7 +2419,11 @@ const Admin = {
 
     const showHidden = Prefs.get("showHidden");
     const dateCols = att.dates.map((d, i) => ({ d, i })).filter(x => showHidden || x.d.visible);
-    const otherCols = att.others.map((o, i) => ({ o, i })).filter(x => showHidden || x.o.visible);
+    const summaryLinks = new Set((g.columns || [])
+      .filter(link => link.tipo === "entero" && ["calificacion", "siae"].includes(Fmt.normalize(link.columna)))
+      .map(link => Fmt.normalize(link.columna)));
+    const otherCols = att.others.map((o, i) => ({ o, i }))
+      .filter(x => (showHidden || x.o.visible) && !summaryLinks.has(Fmt.normalize(x.o.label)));
     const view = Prefs.get("attView") === "grades" ? "grades" : "all";
     const componentByColumn = new Map();
     (g.columns || []).filter(l => l.tipo === "componente").forEach(link => {
