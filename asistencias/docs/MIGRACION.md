@@ -132,7 +132,7 @@ En la web, pestaña **General → botón «Columnas»**:
 | Proyecto_Final (Estadística) | Componente Proyectos |
 | Ejercicio Clase (CYC) | Proyecto «Proyecto (AppSheet)», el que se migró |
 | Calificación, SIAE | **Calificación entera** |
-| Puntos Adicionales | Sin enlace por defecto; si agregas un componente de tipo «Puntos Adicionales» (con cualquier nombre), se enlaza a ese rubro |
+| Puntos Extra | Sin enlace por defecto; si agregas un componente de tipo «Puntos Extra» (con cualquier nombre), se enlaza a ese rubro |
 
 **Calificación entera:** los porcentajes suman 10 (100 % = 10). Se suma lo obtenido en cada componente y **se quitan los decimales, sin redondear**: 7.96 → 7. Si ya tenías Calificación o SIAE enlazadas a «Promedio actual», se cambian solas a entera al entrar como admin. En la vista **2 · Ponderaciones** de General verás **Calificación**, **Estricta** y **SIAE**.
 
@@ -198,7 +198,7 @@ Cada componente de la ponderación tiene su columna en el Reporte_ y viceversa:
 | Agregas un componente en Ponderación | Se crea su columna al final del reporte (Visible) |
 | Quitas un componente | Se borra su columna del reporte (antes de guardar ves un aviso) |
 | Renombras un componente | Se renombra el encabezado |
-| Agregas una columna en «Columnas» | Se crea su componente con 0 % (puedes desmarcarlo para columnas a mano, como Puntos Adicionales) |
+| Agregas una columna en «Columnas» | Se crea su componente con 0 % (puedes desmarcarlo para columnas a mano, como Puntos Extra) |
 | Borras una columna enlazada | Se quita también su componente; ajusta la ponderación para volver a 100 % |
 
 La primera vez que entras como admin con esta versión se enlazan solas las columnas existentes: Parcial_1 ↔ Parcial 1, Sellos ↔ Sellos, Proyecto_Final o Ejercicio Clase ↔ Proyectos, y Calificación/SIAE ↔ Calificación entera. Con eso desaparecen los #REF!.
@@ -207,7 +207,9 @@ En Asistencia solo aparecen los grupos **activos**; los demás se activan en la 
 
 ## Ponderaciones
 
-Los componentes base deben sumar **100 %** (= 10). Si no suman 100, el botón Guardar se bloquea y te dice cuánto sobra o falta. En el menú **Tipo** selecciona el rubro especial: solo se permite una columna **Participaciones/Sellos** por grupo, y un único **Puntos Adicionales**. Este último se captura de 0 a 10; su ponderación se agrega aparte del 100 % base y no se normaliza con los demás rubros. Cada 10 % adicional con calificación 10 aporta 1 punto al resultado; la calificación final no supera 10.
+Los componentes base deben sumar **100 %** (= 10). Si no suman 100, el botón Guardar se bloquea y te dice cuánto sobra o falta. En el menú **Tipo** selecciona el rubro especial: solo se permite una columna **Participaciones/Sellos** por grupo, y un único **Puntos Extra**. Este último se captura de 0 a 10; su ponderación se agrega aparte del 100 % base y no se normaliza con los demás rubros. Cada 10 % adicional con calificación 10 aporta 1 punto al resultado; la calificación final no supera 10.
+
+En Ponderaciones también puedes configurar **“Redondear SIAE a partir de”** con una décima de 1 a 9. Por ejemplo, `.7` redondea 7.7 o más hacia arriba y deja 7.6 sin subir. El valor predeterminado de la plantilla y de los grupos sin configuración es `.7`.
 
 El rubro de ponderación **Tareas** permite configurar el máximo de tareas: cada una vale 10 puntos. Por ejemplo, 5 tareas dan una escala de 0–50; se captura el puntaje total del alumno, se convierte proporcionalmente a escala 0–10 y después se aplica la ponderación. Este rubro se captura en Asistencia; no se calcula desde el registro de tareas de Admin.
 
