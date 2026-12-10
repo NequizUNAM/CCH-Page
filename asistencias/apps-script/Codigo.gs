@@ -114,11 +114,12 @@ const COMPONENT_TYPES = ["manual", "tareas", "asistencia", "proyectos", "examen"
 
 /** Plantilla por defecto al configurar un grupo nuevo (editable en la web). */
 const DEFAULT_COMPONENTS = [
-  { Nombre: "Tareas",    Tipo: "tareas",    Ponderacion: 40, Maximo: 100 },
+  { Nombre: "Tareas",    Tipo: "tareas",    Ponderacion: 40, Maximo: 90 },
   { Nombre: "Parcial 1", Tipo: "manual",    Ponderacion: 15, Maximo: 10 },
   { Nombre: "Parcial 2", Tipo: "manual",    Ponderacion: 15, Maximo: 10 },
   { Nombre: "Proyectos", Tipo: "proyectos", Ponderacion: 30, Maximo: 10 },
-  { Nombre: "Sellos",    Tipo: "participaciones", Ponderacion: 0, Maximo: 10 }
+  { Nombre: "Sellos",    Tipo: "participaciones", Ponderacion: 0, Maximo: 10 },
+  { Nombre: "Puntos Extra", Tipo: "puntos_adicionales", Ponderacion: 0, Maximo: 10 }
 ];
 
 /** Rubros sugeridos para un proyecto nuevo (tomados de tu hoja Proyectos). */
@@ -2359,7 +2360,7 @@ function syncRollCallLog_(idCurso, dateKey, marks, tz) {
 //   Σ(calif10 × ponderación) / Σ(ponderación de los componentes con calificación)
 // Calificación final (estricta, lo no evaluado cuenta 0):
 //   Σ(calif10 × ponderación base) / Σ(todas las ponderaciones base)
-// «Puntos Adicionales» queda fuera de ambas sumas y agrega
+// «Puntos Extra» queda fuera de ambas sumas y agrega
 //   directamente su calificación sobre 10 al resultado final.
 // ============================================================
 
@@ -2503,6 +2504,12 @@ function saveComponents_(params) {
   const idCurso = cleanText_(params.idCurso);
   requireGroup_(idCurso);
 
+  const roundingRaw = Number(params.roundingThreshold);
+  const roundingThreshold = isFinite(roundingRaw) && roundingRaw >= 0.1 && roundingRaw <= 0.9
+    ? Math.round(roundingRaw * 10) / 10
+    : 0.7;
+  PropertiesService.getScriptProperties().setProperty(roundingPropertyKey_(idCurso), String(roundingThreshold));
+
   const list = Array.isArray(params.components) ? params.components : [];
   if (!list.length) throw new Error("Agrega al menos un componente.");
 
@@ -2526,8 +2533,8 @@ function saveComponents_(params) {
     }
     if (isExtraCreditComponent_(component)) {
       extraCreditCount++;
-      if (extraCreditCount > 1) throw new Error("Solo se permite un rubro «Puntos Adicionales».");
-      if (!isGradeInputComponent_(component) || maximo !== 10) throw new Error("«Puntos Adicionales» debe capturarse de 0 a 10.");
+      if (extraCreditCount > 1) throw new Error("Solo se permite un rubro «Puntos Extra».");
+      if (!isGradeInputComponent_(component) || maximo !== 10) throw new Error("«Puntos Extra» debe capturarse de 0 a 10.");
     }
     const fuente = tipo === "examen" ? cleanText_(c.fuente) : "";
     if (tipo === "examen" && !examSources_().some(x => x.id === fuente)) throw new Error(`Elige el examen y parcial de "${nombre}".`);
@@ -2685,6 +2692,7 @@ function rosterFor_(idCurso, attendance) {
  */
 function computeCourse_(idCurso, onlyCuenta) {
   const group = requireGroup_(idCurso);
+  const roundingThreshold = courseRoundingThreshold_(idCurso);
   const grades = gradesFor_(idCurso);
   const components = applyDynamicSealMaximums_(componentsFor_(idCurso), grades);
   const attendance = reportAttendance_(group.sheet);
@@ -2701,7 +2709,7 @@ function computeCourse_(idCurso, onlyCuenta) {
   const students = roster.map(student => {
     const att = attendance && attendance.rows[student.cuenta];
     const items = {};
-    // Puntos Adicionales aporta score10 directamente, sin entrar al peso base.
+    // Puntos Extra aporta score10 directamente, sin entrar al peso base.
     let weighted = 0, evaluatedWeight = 0, extraCredit = 0;
 
     components.forEach(comp => {
@@ -2762,8 +2770,8 @@ function computeCourse_(idCurso, onlyCuenta) {
       items,
       final: final === null ? null : round_(final, 1),
       finalStrict: finalStrict === null ? null : round_(finalStrict, 1),
-      // Calificación entera: suma exacta de % SIN redondear antes (7.96 → 7, no 8)
-      entero: finalStrict === null ? null : truncGrade_(finalStrict),
+      // Calificación entera: aplica el umbral global configurado en Ponderaciones
+      entero: finalStrict === null ? null : roundedGrade_(finalStrict, roundingThreshold),
       evaluatedWeight,
       counts: att ? att.counts : null
     };
@@ -3734,6 +3742,7 @@ function adminBootstrap_() {
     useRetardo: USE_RETARDO,
     defaults: {
       components: DEFAULT_COMPONENTS.map(c => ({ nombre: c.Nombre, tipo: c.Tipo, ponderacion: c.Ponderacion, maximo: c.Maximo })),
+      roundingThreshold: 0.7,
       rubrics: DEFAULT_RUBRICS,
       componentTypes: COMPONENT_TYPES
     },
@@ -3790,6 +3799,7 @@ function groupData_(params) {
     psi: { grupo: String(result.group.group || "").padStart(4, "0"), periodo: result.group.ciclo },
     currentCycle: currentCycle_(),
     components: result.components,
+    roundingThreshold: courseRoundingThreshold_(idCurso),
     examSources: examSources_(),
     attendance: att ? {
       sheetName: att.sheetName,
@@ -4994,8 +5004,8 @@ function saveLinks_(params) {
 //   proyecto   → la calificación del equipo del alumno en ese proyecto
 //   final      → promedio actual (sobre lo evaluado)
 //   estricta   → final con lo pendiente en 0
-//   entero     → suma de porcentajes ganados ÷ 10, SIN redondear (8.9 → 8)
-//                (para Calificación y SIAE)
+//   entero     → suma de porcentajes ganados ÷ 10 con redondeo por décimas
+//                configurable en Ponderaciones (para Calificación y SIAE)
 // El enlace vive en W_Columnas. Cada vez que cambias algo en la web
 // (captura, estrellas, evidencias, pase de lista…) se reescribe la
 // columna en la hoja Reporte_ (reemplaza fórmulas viejas como VLOOKUP).
@@ -5006,9 +5016,23 @@ function saveLinks_(params) {
 
 const COLUMN_LINK_TYPES = ["componente", "proyecto", "final", "estricta", "entero"];
 
-/** Entero sin redondear (con tolerancia para 7.9999999 → 8). */
-function truncGrade_(v) {
-  return v === null || v === undefined || !isFinite(v) ? null : Math.floor(v + 1e-9);
+function roundingPropertyKey_(idCurso) {
+  return `CCH_ROUNDING_${cleanText_(idCurso)}`;
+}
+
+function courseRoundingThreshold_(idCurso) {
+  const raw = PropertiesService.getScriptProperties().getProperty(roundingPropertyKey_(idCurso));
+  const value = Number(raw);
+  return isFinite(value) && value >= 0.1 && value <= 0.9 ? value : 0.7;
+}
+
+/** Redondea la calificación entera si la primera décima alcanza el umbral. */
+function roundedGrade_(v, threshold) {
+  if (v === null || v === undefined || !isFinite(v)) return null;
+  const safe = v + 1e-9;
+  const base = Math.floor(safe);
+  const decimalTenths = safe - base;
+  return decimalTenths + 1e-9 >= threshold ? base + 1 : base;
 }
 
 function savedColumnLinks_(idCurso) {
@@ -5321,6 +5345,25 @@ function pairComponentColumns_(idCurso, before) {
       if (sug && sug.tipo !== "componente") all.push({ ID_Curso: idCurso, Columna: h[i], Tipo: sug.tipo, Ref: sug.ref || "" });
     });
   }
+
+  // El orden de Ponderaciones también ordena las columnas enlazadas del Reporte_,
+  // por lo que General muestra los componentes en la misma secuencia.
+  h = headersNow();
+  const componentSlots = h.map((header, i) => {
+    const link = all.find(x => mine(x) && cleanText_(x.Tipo) === "componente" && colKey_(x.Columna) === colKey_(header));
+    return link ? i : -1;
+  }).filter(i => i >= 0);
+  after.forEach((component, i) => {
+    if (i >= componentSlots.length) return;
+    const link = all.find(x => mine(x) && cleanText_(x.Tipo) === "componente" && cleanText_(x.Ref) === component.id);
+    if (!link) return;
+    h = headersNow();
+    const source = findColumn_(h, link.Columna);
+    const target = componentSlots[i];
+    if (source >= 0 && source !== target) {
+      sheet.moveColumns(sheet.getRange(1, source + 1, sheet.getMaxRows(), 1), target + 1);
+    }
+  });
 
   Db.writeAll(WEB.COLUMNS, all);
   delete Db._cache["__rep_" + group.sheet];

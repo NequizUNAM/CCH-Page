@@ -299,6 +299,9 @@ const Api = {
     }
     return promise;
   },
+  enqueueBackground(action, params = {}, auth = null, options = {}) {
+    return ApiQueue.enqueue(action, params, auth, Object.assign({}, options, { background: true }));
+  },
   async _call(action, params = {}, auth = null, requestId = "") {
     const token = auth === "admin" ? Session.get("admin")
       : auth === "student" ? (Session.get("student") || {}).token
@@ -432,7 +435,7 @@ const ApiQueue = {
     });
   },
 
-  async enqueue(action, params, auth) {
+  async enqueue(action, params, auth, options = {}) {
     await this.init();
     const id = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID()
       : window.crypto && window.crypto.getRandomValues
@@ -442,13 +445,16 @@ const ApiQueue = {
     const job = {
       id, action, params, auth,
       owner: auth === "student" ? student.cuenta : auth,
-      createdAt: Date.now(), attempts: 0, warned: false, state: "pending"
+      createdAt: Date.now(), attempts: 0, warned: false, state: "pending",
+      background: !!options.background,
+      retryMs: Number(options.retryMs) || 0
     };
     await this.persist(job);
     this.jobs.push(job);
-    const promise = new Promise((resolve, reject) => this.waiters.set(id, { resolve, reject }));
+    const promise = job.background ? null : new Promise((resolve, reject) => this.waiters.set(id, { resolve, reject }));
     this.render();
-    this.kick();
+    if (job.background) setTimeout(() => this.kick(), 0);
+    else this.kick();
     return promise;
   },
 
@@ -464,6 +470,11 @@ const ApiQueue = {
   kick() {
     if (this.running || !this.jobs.length) return;
     clearTimeout(this.retryTimer);
+    const wait = Number(this.jobs[0].nextAttemptAt) - Date.now();
+    if (wait > 0) {
+      this.retryTimer = setTimeout(() => this.kick(), wait);
+      return;
+    }
     this.drain();
   },
 
@@ -482,7 +493,10 @@ const ApiQueue = {
           this.jobs.shift();
           const waiter = this.waiters.get(job.id);
           if (waiter && waiter.resolve) waiter.resolve(result);
-          else UI.toast("success", `Solicitud «${job.action}» sincronizada.`);
+          else if (job.background) {
+            if (job.action === "saveTeamEval") Admin.confirmTeamEvalSynced(job.params.teamId);
+            UI.toast("success", result.message || "Calificación sincronizada.");
+          } else UI.toast("success", `Solicitud «${job.action}» sincronizada.`);
           this.waiters.delete(job.id);
           this.render();
         } catch (error) {
@@ -493,10 +507,16 @@ const ApiQueue = {
           }
           if (error.code === "NETWORK") {
             job.attempts++;
+            const delay = job.retryMs || Math.min(this.RETRY_MS * Math.pow(2, Math.min(job.attempts - 1, 5)), this.MAX_RETRY_MS);
+            job.nextAttemptAt = Date.now() + delay;
+            if (job.background) job.warned = true;
             try { await this.persist(job); }
             catch (storageError) { UI.toast("danger", `No se pudo actualizar el estado de la cola local: ${storageError.message}`); }
             this.render();
-            const delay = Math.min(this.RETRY_MS * Math.pow(2, Math.min(job.attempts - 1, 5)), this.MAX_RETRY_MS);
+            if (job.background) {
+              const minutes = Math.max(1, Math.round(delay / 60000));
+              UI.toast("warning", `No se pudo enviar la calificación. Se reintentará en ${minutes} minutos; puedes seguir revisando otros proyectos.`, 9000);
+            }
             this.running = false;
             this.retryTimer = setTimeout(() => this.kick(), delay);
             return;
@@ -1408,9 +1428,11 @@ const App = {
     });
     ApiQueue.init();
     window.addEventListener("online", () => {
-      ApiQueue.refreshAfterDrain = true;
+      const keepProjectView = Session.get("admin") && Admin.activeTab === "proyectos"
+        && ApiQueue.jobs.some(job => job.action === "saveTeamEval");
+      ApiQueue.refreshAfterDrain = !keepProjectView;
       ApiQueue.kick();
-      App.refreshCurrentData();
+      if (!keepProjectView) App.refreshCurrentData();
     });
     window.addEventListener("offline", () => {
       ApiQueue.render();
@@ -1419,9 +1441,11 @@ const App = {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
       if (navigator.onLine) {
-        ApiQueue.refreshAfterDrain = true;
+        const keepProjectView = Session.get("admin") && Admin.activeTab === "proyectos"
+          && ApiQueue.jobs.some(job => job.action === "saveTeamEval");
+        ApiQueue.refreshAfterDrain = !keepProjectView;
         ApiQueue.kick();
-        App.refreshCurrentData();
+        if (!keepProjectView) App.refreshCurrentData();
       } else {
         ApiQueue.render();
       }
@@ -1515,6 +1539,7 @@ const App = {
     if (!navigator.onLine) return;
     if (PaseLista.isRoute()) return PaseLista.refreshSelectedGroup();
     if (Session.get("admin")) {
+      if (Admin.activeTab === "proyectos" && ApiQueue.jobs.some(job => job.action === "saveTeamEval")) return;
       if (Admin.boot) await Admin.loadGroup();
       else await Admin.loadBoot();
     } else if (Session.get("student")) {
@@ -1884,7 +1909,7 @@ const Student = {
     const rows = comps.map(comp => {
       const item = course.items[comp.id] || { score10: null, bonus: 0 };
       const rawText = isGradeInputComponent(comp) && comp.maximo !== 10 && item.raw !== null ? `${Fmt.num(item.raw)} / ${comp.maximo}` : "";
-      return h("tr", {},
+      return h("tr", { dataset: { teamId: t.id } },
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
           typeHint[comp.tipo] ? h("div", { class: "small text-body-secondary", text: typeHint[comp.tipo] }) : null,
           rawText ? h("div", { class: "small text-body-secondary", text: rawText }) : null),
@@ -2646,13 +2671,19 @@ const Admin = {
     const summaryLinks = new Set((g.columns || [])
       .filter(link => link.tipo === "entero" && ["calificacion", "siae"].includes(Fmt.normalize(link.columna)))
       .map(link => Fmt.normalize(link.columna)));
-    const otherCols = att.others.map((o, i) => ({ o, i }))
+    let otherCols = att.others.map((o, i) => ({ o, i }))
       .filter(x => !summaryLinks.has(Fmt.normalize(x.o.label)));
     const view = Prefs.get("attView") === "grades" ? "grades" : "all";
     const componentByColumn = new Map();
     (g.columns || []).filter(l => l.tipo === "componente").forEach(link => {
       const comp = g.components.find(c => c.id === link.ref);
       if (comp) componentByColumn.set(Fmt.normalize(link.columna), comp);
+    });
+    otherCols = otherCols.slice().sort((a, b) => {
+      const compA = componentByColumn.get(Fmt.normalize(a.o.label));
+      const compB = componentByColumn.get(Fmt.normalize(b.o.label));
+      if (!compA || !compB) return 0;
+      return g.components.findIndex(c => c.id === compA.id) - g.components.findIndex(c => c.id === compB.id);
     });
     const linkedComponents = new Set();
     att.others.forEach(o => {
@@ -2947,16 +2978,11 @@ const Admin = {
       "aria-label": "Agregar un alumno al grupo",
       onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.addStudentModal(); } }
     }, icon("person-plus", "me-1"), h("span", { class: "apk-button-label", text: "Nuevo alumno" }));
-    const columnsButton = h("button", {
-      class: "btn btn-sm btn-outline-dark apk-mobile-icon-button", type: "button",       title: "Administrar columnas del reporte",
-      "aria-label": "Visibilidad y enlaces de columnas del reporte",
-      onclick: async () => { if (await Admin.leaveCapture()) { Admin.renderTab(); Admin.columnsModal(); } }
-    }, icon("layout-three-columns", "me-1"), h("span", { class: "apk-button-label", text: "Columnas" }));
     Admin.toolbar(content).replaceChildren(h("div", { class: "apk-att-toolbar" },
       h("div", { class: "apk-att-control-row" },
         Admin.searchBox("Buscar cuenta o nombre…", draw, Admin._attQuery || ""),
         viewButtons),
-      h("div", { class: "apk-action-grid" }, captureButton, exportButton, addStudentButton, columnsButton),
+      h("div", { class: "apk-action-grid" }, captureButton, exportButton, addStudentButton),
       saveBtn ? h("div", { class: "apk-capture-save" }, saveBtn) : null,
       h("div", { class: "apk-triage-row" },
         h("span", { class: "apk-triage-label fw-semibold text-body-secondary", text: "Necesitan atención:" }), ...chips)));
@@ -2965,7 +2991,7 @@ const Admin = {
       ? h("tr", {}, th("Alumno", "text-start apk-matrix-student-head"),
         orderedComponents.map(componentTh),
         th("Calificación", "cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
+        th("SIAE", "cap-entera", "NP si es menor a 4.9; redondeo a entero según la configuración"))
       : h("tr", {}, th("Alumno", "text-start apk-matrix-student-head"),
         th("⚠", "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
         th("F"), th("J"), th("%", "", "Porcentaje de asistencia"),
@@ -2973,7 +2999,7 @@ const Admin = {
         otherCols.map(x => linkTh(x.o.label)),
         standaloneComponents.map(componentTh),
         th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6")));
+        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero según la configuración")));
     draw();
     content.replaceChildren(
       h("div", { class: `table-wrap apk-att-table-wrap ${Admin.captureMode ? "apk-mobile-capture-active" : ""}` }, table),
@@ -3777,11 +3803,14 @@ const Admin = {
     // En la pestaña el borrador sobrevive al cambiar de pestaña; en el modal siempre parte de lo guardado
     if (!opts.modal && !Admin.compDraft) Admin.compDraft = fresh();
     const draft = opts.modal ? fresh() : Admin.compDraft;
+    let roundingThreshold = Number(g.roundingThreshold) >= 0.1 && Number(g.roundingThreshold) <= 0.9
+      ? Number(g.roundingThreshold)
+      : 0.7;
     const types = {
       manual: "Manual (capturo yo)",
       tareas: "Tareas (10 puntos por tarea)",
       participaciones: "Participaciones/Sellos (máximo automático)",
-      puntos_adicionales: "Puntos Adicionales (escala 0–10; extra)",
+      puntos_adicionales: "Puntos Extra (escala 0–10)",
       asistencia: "Asistencia (automática)",
       proyectos: "Proyectos en equipo (automática)",
       examen: "Examen en línea (automática)"
@@ -3803,8 +3832,8 @@ const Admin = {
       const errors = [];
       if (!exact) errors.push(`Debe sumar 100 % (${sum > 100 ? "sobran" : "faltan"} ${Fmt.num(Math.abs(100 - sum))} %)`);
       if (participationComponents.length > 1) errors.push("Solo se permite una columna de «Participaciones/Sellos» por grupo.");
-      if (extraComponents.length > 1) errors.push("Solo se permite un rubro «Puntos Adicionales».");
-      if (extraComponents.some(c => componentRubricType(c) !== "puntos_adicionales" || Number(c.maximo) !== 10)) errors.push("«Puntos Adicionales» debe seleccionarse en Tipo y capturarse de 0 a 10.");
+      if (extraComponents.length > 1) errors.push("Solo se permite un rubro «Puntos Extra».");
+      if (extraComponents.some(c => componentRubricType(c) !== "puntos_adicionales" || Number(c.maximo) !== 10)) errors.push("«Puntos Extra» debe seleccionarse en Tipo y capturarse de 0 a 10.");
       if (draft.some(c => isTaskComponent(c) && (!Number.isInteger(Number(c.maximo) / 10) || Number(c.maximo) < 10 || Number(c.maximo) > 1000))) {
         errors.push("Tareas debe tener un máximo de 1 a 100 tareas, con 10 puntos por tarea.");
       }
@@ -3831,7 +3860,7 @@ const Admin = {
     };
     const sumHint = h("span", { class: "small fw-semibold ms-2" });
     const pairNote = h("div", { class: "mt-2" });
-    const saveBtn = h("button", { class: "btn btn-primary", type: "button", title: "Los componentes base deben sumar 100 %; Puntos Adicionales cuenta aparte." }, icon("save", "me-1"), "Guardar ponderaciones");
+    const saveBtn = h("button", { class: "btn btn-primary", type: "button", title: "Los componentes base deben sumar 100 %; Puntos Extra cuenta aparte." }, icon("save", "me-1"), "Guardar ponderaciones");
 
     const draw = () => {
       UI.disposePopovers(list);
@@ -3894,7 +3923,7 @@ const Admin = {
 
     saveBtn.addEventListener("click", async () => {
       try {
-        const r = await UI.busy(saveBtn, () => Api.call("saveComponents", { idCurso: g.group.id, components: draft }, "admin"));
+        const r = await UI.busy(saveBtn, () => Api.call("saveComponents", { idCurso: g.group.id, components: draft, roundingThreshold }, "admin"));
         UI.toast("success", r.message);
         Admin.compDraft = null;
         if (opts.onSaved) opts.onSaved();
@@ -3907,12 +3936,14 @@ const Admin = {
     const applyTemplate = () => {
       const byName = {};
       draft.forEach(c => { if (c.id) byName[Fmt.normalize(c.nombre)] = c; });
+      roundingThreshold = Number(Admin.boot.defaults.roundingThreshold) || 0.7;
       const list = Admin.boot.defaults.components.map(c => {
         const old = byName[Fmt.normalize(c.nombre)];
         const keepScale = old && old.tipo === c.tipo && !isTaskComponent(c);
         return Object.assign({}, c, old ? { id: old.id, maximo: keepScale ? old.maximo : c.maximo } : { id: undefined });
       });
       draft.splice(0, draft.length, ...list);
+      roundingInput.value = String(Math.round(roundingThreshold * 10));
       draw();
     };
     const templateBtn = h("button", {
@@ -3923,6 +3954,17 @@ const Admin = {
       }
     }, icon("magic", "me-1"), "Plantilla por defecto");
 
+    const roundingInput = h("input", {
+      id: "rounding-threshold",
+      class: "form-control form-control-sm", type: "number", min: "1", max: "9", step: "1",
+      value: String(Math.round(roundingThreshold * 10)), "aria-label": "Décima desde la cual se redondea",
+      style: { width: "5rem" },
+      oninput: e => {
+        const tenths = Math.max(1, Math.min(9, Number(e.target.value) || 7));
+        roundingThreshold = tenths / 10;
+      }
+    });
+
     content.replaceChildren(
       h("div", { class: "card card-soft mb-3" }, h("div", { class: "card-body" },
         h("div", { class: "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2" },
@@ -3930,18 +3972,22 @@ const Admin = {
           h("span", { class: "small" }, "Suma en edición: ", sumText, sumHint)),
         h("div", { class: "small text-body-secondary mb-2" }, "Ponderaciones actualmente aplicadas: ", appliedWeights),
         h("div", { class: "progress weight-bar mb-2", role: "progressbar", "aria-label": "Suma de ponderaciones" }, sumBar),
+        h("div", { class: "d-flex align-items-center gap-2 mb-2" },
+          h("label", { class: "form-label small fw-semibold mb-0", for: "rounding-threshold" }, "Redondear SIAE a partir de ."),
+          roundingInput,
+          h("span", { class: "small text-body-secondary" }, "(decimal 0–9)")),
         h("details", { class: "small text-body-secondary mb-0" },
           h("summary", { class: "fw-semibold", text: "Ver detalle de la evaluación" }),
           h("p", { class: "mt-2 mb-0" },
           "Cada componente vale el % que le pongas y entre todos deben sumar 100 % (= 10). Ej.: Parcial 1 al 40 % con 8 aporta 3.2. ",
-          "«Puntos Adicionales» se selecciona en Tipo, se captura de 0 a 10 y se suma directamente a la calificación final (máximo final 10). No requiere porcentaje. ",
+          "«Puntos Extra» se selecciona en Tipo, se captura de 0 a 10 y se suma directamente a la calificación final (máximo final 10). No requiere porcentaje. ",
           "«Participaciones/Sellos» se selecciona en Tipo, permite una columna por grupo y toma automáticamente como máximo el mayor valor capturado; cada valor se normaliza a 10 antes de aplicar su ponderación. ",
           "«Tareas» = captura el puntaje total obtenido; configura el número máximo de tareas, cada una vale 10 puntos, y el total se normaliza antes de aplicar su ponderación. ",
           "«Manual» = lo capturas tú desde General → Capturar calificaciones, de 0 a 10. ",
           "«Asistencia» = asistencias ÷ (asistencias + faltas) × 10; el justificante no cuenta en contra. ",
           "«Proyectos» = promedio de los proyectos ligados a ese componente. ",
           "«Examen en línea» = la calificación que el alumno sacó en el examen (Cibernética o Estadística) de ese parcial, por número de cuenta. ",
-          "«Calificación entera» suma lo obtenido y quita los decimales (no redondea). ",
+          "«Calificación entera» aplica el redondeo global configurado en Ponderaciones. ",
           "Cada componente tiene su columna en el reporte: si quitas uno se borra su columna, y si agregas uno se crea."))
       )),
       list,
@@ -4085,7 +4131,7 @@ const Admin = {
       Admin.projStep[project.id] = i;
       const team = project.teams[i];
       const graded = project.teams.filter(t => t.calificacion !== null).length;
-      const card = Admin.teamCard(project, team, () => { Admin.projStep[project.id] = Math.min(i + 1, n - 1); }, team.projectOrder || i + 1);
+      const card = Admin.teamCard(project, team, () => go(i + 1), team.projectOrder || i + 1);
       holder.replaceChildren(
         h("div", { class: "d-flex align-items-center justify-content-between gap-2 mb-2" },
           h("button", { class: "btn btn-outline-secondary step-nav", type: "button", disabled: i === 0, "aria-label": "Equipo anterior", onclick: () => go(i - 1) }, icon("chevron-left")),
@@ -4112,6 +4158,44 @@ const Admin = {
     return holder;
   },
 
+  updateTeamEvalRow(project, team) {
+    const row = Array.from(Admin.content().querySelectorAll("tr[data-team-id]")).find(el => el.dataset.teamId === team.id);
+    if (!row) return;
+    project.rubros.forEach((rubric, index) => {
+      if (row.cells[4 + index]) row.cells[4 + index].textContent = team.stars[rubric] ? "★".repeat(team.stars[rubric]) : "—";
+    });
+    const total = project.rubros.reduce((sum, rubric) => sum + (Number(team.stars[rubric]) || 0), 0);
+    const totalCell = row.cells[4 + project.rubros.length];
+    if (totalCell) totalCell.textContent = `${total}/${5 * project.rubros.length}`;
+    const gradeCell = row.cells[5 + project.rubros.length];
+    if (gradeCell) gradeCell.replaceChildren(h("span", {
+      class: `badge ${team.calificacion < CONFIG.RISK_THRESHOLD ? "text-bg-danger" : "text-bg-success"}`,
+      text: Fmt.grade(team.calificacion)
+    }));
+    const observationCell = row.cells[6 + project.rubros.length];
+    if (observationCell) {
+      observationCell.textContent = team.observaciones || "";
+      observationCell.title = team.observaciones || "";
+    }
+    row.dataset.pending = "true";
+    row.classList.add("table-warning");
+    Array.from(document.querySelectorAll("[data-team-status]"))
+      .filter(el => el.dataset.teamStatus === team.id)
+      .forEach(el => { el.textContent = `Pendiente de envío: ${Fmt.grade(team.calificacion)}`; });
+  },
+
+  confirmTeamEvalSynced(teamId) {
+    if (ApiQueue.jobs.some(job => job.action === "saveTeamEval" && job.params.teamId === teamId)) return;
+    Array.from(document.querySelectorAll("[data-team-status]"))
+      .filter(el => el.dataset.teamStatus === teamId)
+      .forEach(el => { el.textContent = el.dataset.gradeLabel || "Calificación sincronizada."; });
+    const row = Array.from(document.querySelectorAll("tr[data-team-id]")).find(el => el.dataset.teamId === teamId);
+    if (row) {
+      delete row.dataset.pending;
+      row.classList.remove("table-warning");
+    }
+  },
+
   teamModal(project, team) {
     let modal;
     const card = Admin.teamCard(project, team, () => modal && modal.close());
@@ -4132,14 +4216,29 @@ const Admin = {
     };
     paintPreview();
 
+    const savedLabel = team.calificacion === null ? "Sin calificar" : `Guardada: ${Fmt.grade(team.calificacion)}`;
+    const savedStatus = h("div", { class: "small text-body-secondary", text: savedLabel, dataset: { teamStatus: team.id, gradeLabel: savedLabel } });
     const save = h("button", { class: "btn btn-sm btn-primary", type: "button" }, icon("check2", "me-1"), "Calificar");
     save.addEventListener("click", async () => {
+      save.disabled = true;
       try {
-        const r = await UI.busy(save, () => Api.call("saveTeamEval", { teamId: team.id, stars, observaciones: obs.value }, "admin"));
-        UI.toast("success", r.message);
+        await Api.enqueueBackground("saveTeamEval", {
+          teamId: team.id, stars: Object.assign({}, stars), observaciones: obs.value
+        }, "admin", { retryMs: 3 * 60 * 1000 });
+        const total = project.rubros.reduce((sum, rubric) => sum + (Number(stars[rubric]) || 0), 0);
+        team.stars = Object.assign({}, stars);
+        team.calificacion = total ? Math.round(total / (5 * project.rubros.length) * 10 * 100) / 100 : 0;
+        team.observaciones = obs.value;
+        savedStatus.textContent = `Pendiente de envío: ${Fmt.grade(team.calificacion)}`;
+        savedStatus.dataset.gradeLabel = `Guardada: ${Fmt.grade(team.calificacion)}`;
+        Admin.updateTeamEvalRow(project, team);
+        UI.toast("info", "Calificación en cola de envío. Puedes seguir revisando otros proyectos.", 6000);
         if (onSaved) onSaved();
-        Admin.loadGroup();
-      } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
+      } catch (error) {
+        UI.toast("danger", `No se pudo encolar la calificación: ${error.message}`);
+      } finally {
+        save.disabled = false;
+      }
     });
 
     const removeEvidence = team.evidence ? h("button", {
@@ -4158,7 +4257,7 @@ const Admin = {
     return h("div", { class: "card card-soft h-100 apk-team-card" }, h("div", { class: "card-body p-3" },
       h("div", { class: "d-flex justify-content-between align-items-start mb-2" },
         h("div", { class: "apk-team-heading" }, h("div", { class: "fw-semibold apk-team-name", text: order ? `${order}. ${team.nombre}` : team.nombre }),
-          h("div", { class: "small text-body-secondary", text: team.calificacion === null ? "Sin calificar" : `Guardada: ${Fmt.grade(team.calificacion)}` })),
+          savedStatus),
         preview),
       h("ul", { class: "list-unstyled small mb-2" }, team.members.map(m => h("li", { class: "apk-team-member" }, h("span", { class: "mono me-1", text: m.cuenta }), m.nombre))),
         team.evidence
