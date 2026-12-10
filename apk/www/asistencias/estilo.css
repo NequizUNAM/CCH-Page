@@ -358,6 +358,13 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 .ev-form { overflow: hidden; }
 .overview-section + .overview-section { border-top: 1px dashed var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
 .overview-title { font-size: .8rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--acc); margin-bottom: .75rem; }
+#view-student #stu-content { font-family: Arial, sans-serif; font-size: 12pt; }
+#view-student #stu-content .overview-title { font-size: 1rem; }
+#view-student #stu-content .table-cch { font-size: 12pt; }
+#view-student #stu-content .small { font-size: .9em; }
+#view-student #stu-content .bi { font-size: 1.1em; }
+#view-student #stu-content .st-dot { width: 1.55rem; height: 1.55rem; font-size: .9rem; }
+#view-student .student-actions .bi { font-size: 1.1em; }
 .ev-card { transition: transform .2s ease, box-shadow .2s ease; }
 .ev-card:hover { transform: translateY(-3px); }
 .ev-type { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

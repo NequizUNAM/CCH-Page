@@ -1490,7 +1490,7 @@ const App = {
       h("div", { class: "mb-3" }, h("label", { class: "form-label", for: "pref-rows", text: "Alumnos visibles por tabla" }), rowsSel),
       sw("compact", "Tablas compactas"),
       sw("remember", "Recordar mi número de cuenta", "Útil en tu celular; no lo actives en computadoras compartidas."),
-      sw("showHidden", "Admin: mostrar columnas «Oculto» del reporte", "Se ven en gris; los alumnos nunca las ven."),
+      sw("showHidden", "Admin: mostrar columnas «Oculto» del reporte", "Se ven en gris; solo afecta la tabla del profesor."),
       sw("cache", "Admin: carga instantánea (guardar datos en este equipo)", "Abre el panel con lo último que viste y actualiza en segundo plano. Se borra al presionar Salir. Desactívalo en computadoras compartidas."),
       h("button", {
         class: "btn btn-sm btn-outline-danger", type: "button",
@@ -1641,29 +1641,14 @@ const Student = {
     const comps = course.components;
     if (!comps.length) {
       if (course.legacy.length) {
-        const total = course.legacy.reduce((sum, item) => {
-          const value = Number(item.value);
-          return item.value !== null && item.value !== "" && Number.isFinite(value) ? sum + value : sum;
-        }, 0);
-        const hasTotal = course.legacy.some(item => item.value !== null && item.value !== "" && Number.isFinite(Number(item.value)));
         return h("table", { class: "table table-sm mb-0" }, h("tbody", {},
-          course.legacy.map(x => h("tr", {}, h("th", { text: x.label }), h("td", { class: "text-end", text: x.value || "—" }))),
-          h("tr", { class: "fw-bold" }, h("th", { text: "Calificación total" }), h("td", { class: "text-end", text: hasTotal ? Fmt.num(total) : "—" }))));
+          course.legacy.map(x => h("tr", {}, h("th", { text: x.label }), h("td", { class: "text-end", text: x.value || "—" })))));
       }
       return h("p", { class: "text-body-secondary small mb-0", text: "Tu profesor aún no publica la forma de evaluación." });
     }
     const typeHint = { asistencia: "según tu asistencia", proyectos: "según tu equipo", examen: "examen en línea" };
-    let weighted = 0, evaluatedWeight = 0, extraCredit = 0;
     const rows = comps.map(comp => {
       const item = course.items[comp.id] || { score10: null, bonus: 0 };
-      const isEvaluated = item.score10 !== null && item.score10 !== undefined;
-      if (isEvaluated) {
-        if (isExtraCreditComponent(comp)) extraCredit += item.score10;
-        else {
-          weighted += item.score10 * comp.ponderacion;
-          evaluatedWeight += comp.ponderacion;
-        }
-      }
       const rawText = isGradeInputComponent(comp) && comp.maximo !== 10 && item.raw !== null ? `${Fmt.num(item.raw)} / ${comp.maximo}` : "";
       return h("tr", {},
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
@@ -1673,11 +1658,6 @@ const Student = {
         h("td", {}, Parts.gradeWithBonus(item, comp)));
     });
     const hasBonus = comps.some(c => course.items[c.id] && course.items[c.id].bonus > 0);
-    const total = evaluatedWeight ? Math.min(weighted / evaluatedWeight + extraCredit, 10) : null;
-    rows.push(h("tr", { class: "fw-bold" },
-      h("td", { class: "text-start", text: "Calificación total" }),
-      h("td", {}),
-      h("td", { class: total === null ? "text-body-secondary" : total < CONFIG.RISK_THRESHOLD ? "text-danger" : "text-success", text: Fmt.grade(total) })));
     return h("div", {},
       h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-cch table-hover mb-0" },
         h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Componente" }), h("th", { text: "Peso" }), h("th", { text: "Calificación" }))),
@@ -2436,6 +2416,21 @@ const Admin = {
       if (comp) linkedComponents.add(comp.id);
     });
     const standaloneComponents = g.components.filter(c => !linkedComponents.has(c.id));
+    const orderedComponents = [];
+    const orderedComponentIds = new Set();
+    att.others.forEach(o => {
+      const comp = componentByColumn.get(Fmt.normalize(o.label));
+      if (comp && !orderedComponentIds.has(comp.id)) {
+        orderedComponentIds.add(comp.id);
+        orderedComponents.push(comp);
+      }
+    });
+    g.components.forEach(comp => {
+      if (!orderedComponentIds.has(comp.id)) {
+        orderedComponentIds.add(comp.id);
+        orderedComponents.push(comp);
+      }
+    });
 
     // Parciales para el filtro «Sin calificar parcial» (si no hay, cualquier manual).
     const parciales = g.components.filter(c => (isGradeInputComponent(c) || c.tipo === "examen") && /parcial/i.test(c.nombre));
@@ -2513,7 +2508,7 @@ const Admin = {
             : s.final < 4.9 ? "NP" : Math.floor(s.final + 0.4 + 1e-9);
           if (view === "grades") {
             return h("tr", {}, cuenta, Admin.nameCell(s),
-              g.components.map(comp => gradeCell(s, comp)),
+              orderedComponents.map(comp => gradeCell(s, comp)),
               h("td", { class: `final-cell cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
               h("td", { class: `fw-semibold cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
           }
@@ -2535,11 +2530,11 @@ const Admin = {
             h("td", { class: `final-cell cap-final ${s.final !== null && s.final < CONFIG.RISK_THRESHOLD ? "grade-low" : ""}`, text: Fmt.grade(s.final) }),
             h("td", { class: `fw-semibold cap-entera ${siae === "NP" ? "text-danger" : ""}`, text: siae }));
         });
-      const colspan = view === "grades" ? 4 + g.components.length : 8 + dateCols.length + otherCols.length + standaloneComponents.length;
+      const colspan = view === "grades" ? 4 + orderedComponents.length : 8 + dateCols.length + otherCols.length + standaloneComponents.length;
       tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan, class: "text-body-secondary py-4", text: "Sin coincidencias." }))]));
     };
 
-    const th = (text, visible, cls = "", title = null) => h("th", { class: `${cls} ${visible === false ? "col-hidden" : ""}`, title: title || (visible === false ? "Oculto para alumnos" : null), text });
+    const th = (text, visible, cls = "", title = null) => h("th", { class: `${cls} ${visible === false ? "col-hidden" : ""}`, title: title || (visible === false ? "Oculto en el reporte" : null), text });
     // Encabezado de columna (no fecha) → clic abre la ponderación en un modal, resaltando su componente
     const linkTh = (text, visible) => {
       const link = (g.columns || []).find(l => Fmt.normalize(l.columna) === Fmt.normalize(text));
@@ -2621,7 +2616,7 @@ const Admin = {
 
     tableHead.replaceChildren(view === "grades"
       ? h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
-        g.components.map(componentTh),
+        orderedComponents.map(componentTh),
         th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
         th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero a partir de .6"))
       : h("tr", {}, th("Cuenta", true, "sticky-col"), th("Nombre", true, "text-start sticky-col sticky-name"),
