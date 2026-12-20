@@ -1279,7 +1279,6 @@ const Psi = {
 const App = {
   init() {
     Prefs.load();
-    Cache.prune();
     Session.load();
     App.applyTheme();
     App.applyRows();
@@ -1318,6 +1317,11 @@ const App = {
     });
 
     App.route();
+    // La limpieza de la caché lee y analiza todo lo guardado; se hace cuando la
+    // página ya está en pantalla (Cache.get ya ignora lo caducado).
+    const prune = () => Cache.prune();
+    if ("requestIdleCallback" in window) window.requestIdleCallback(prune, { timeout: 5000 });
+    else window.setTimeout(prune, 2000);
   },
 
   show(view) {
@@ -1995,6 +1999,7 @@ const Admin = {
 
   reset() {
     Admin.boot = null; Admin.group = null; Admin.dirty = new Map(); Admin.compDraft = null; Admin.evidence = null; Admin.activeTab = "asistencia";
+    Admin._prefetch = null;
     Admin.tabChangeAuthorized = null;
     Admin.pendingTabChange = false;
     Admin.tabChangeToken = (Admin.tabChangeToken || 0) + 1;
@@ -2130,6 +2135,14 @@ const Admin = {
       Admin.loadGroup();
     } else {
       UI.loading(Admin.content(), "Cargando panel…");
+      // Sin caché: el grupo guardado se pide junto con el panel (antes se pedía
+      // hasta que el panel respondía: dos esperas seguidas a Apps Script).
+      const saved = Prefs.get("admGroup");
+      if (saved) {
+        const promise = Api.call("groupData", { idCurso: saved }, "admin");
+        promise.catch(() => { /* loadGroup muestra el error */ });
+        Admin._prefetch = { id: saved, promise };
+      }
     }
     try {
       const fresh = await Api.call("adminBootstrap", {}, "admin");
@@ -2180,8 +2193,10 @@ const Admin = {
       UI.loading(Admin.content());
       Admin.toolbar(Admin.content()).replaceChildren();
     }
+    const pre = Admin._prefetch;
+    Admin._prefetch = null;
     try {
-      const fresh = await Api.call("groupData", { idCurso: id }, "admin");
+      const fresh = await (pre && pre.id === id ? pre.promise : Api.call("groupData", { idCurso: id }, "admin"));
       if (token !== Admin._loadToken) return;          // el usuario ya cambió de grupo
       Cache.set("g:" + id, fresh);
       const changed = !cached || JSON.stringify(cached.d) !== JSON.stringify(fresh);

@@ -43,22 +43,26 @@ self.addEventListener("fetch", event => {
   if (request.mode !== "navigate" && !CACHEABLE_FILE.test(url.pathname)) return;
   if (url.search) return;
 
-  event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    try {
-      const response = await fetch(request);
-      const cacheControl = response.headers.get("Cache-Control") || "";
-      if (response.ok
-        && response.type === "basic"
-        && new URL(response.url).origin === scope.origin
-        && !/\b(?:private|no-store)\b/i.test(cacheControl)) {
-        await cache.put(request, response.clone());
-      }
-      return response;
-    } catch (error) {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      if (cached) return cached;
-      throw error;
+  // La respuesta de la red se entrega en cuanto llega (sin esperar a copiarla
+  // en caché): antes cada página y cada script esperaban a descargarse completos
+  // y guardarse antes de mostrarse. La copia de respaldo se guarda en paralelo.
+  let saving = Promise.resolve();
+  const network = fetch(request).then(response => {
+    const cacheControl = response.headers.get("Cache-Control") || "";
+    if (response.ok
+      && response.type === "basic"
+      && new URL(response.url).origin === scope.origin
+      && !/\b(?:private|no-store)\b/i.test(cacheControl)) {
+      const copy = response.clone();
+      saving = caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => {});
     }
-  })());
+    return response;
+  });
+  event.waitUntil(network.then(() => saving, () => {}));
+
+  event.respondWith(network.catch(async error => {
+    const cached = await caches.open(CACHE_NAME).then(cache => cache.match(request, { ignoreSearch: true }));
+    if (cached) return cached;
+    throw error;
+  }));
 });
