@@ -3,63 +3,84 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#002663">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" type="image/png" href="./favicon.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>CCH Proyectos</title>
   <style>
-    :root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#111827;background:#f8fafc}
+    :root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#0f172a;background:#fff}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;background:linear-gradient(180deg,#002663 0 240px,#f8fafc 240px)}
-    header{color:#fff;padding:calc(44px + env(safe-area-inset-top, 0px)) 20px 24px;text-align:center}
-    header h1{margin:8px 0 4px;font-size:24px}
-    header p{margin:0;opacity:.82}
-    main{width:min(680px,calc(100% - 32px));margin:0 auto;display:grid;gap:14px}
-    .proyecto{display:flex;align-items:center;gap:16px;min-height:112px;padding:18px;color:#111827;background:#fff;border:1px solid #e5e7eb;border-radius:18px;text-decoration:none;box-shadow:0 10px 30px rgba(15,23,42,.12)}
-    .proyecto:active{transform:scale(.985)}
-    .icono{width:58px;height:58px;flex:0 0 58px;border-radius:16px;display:grid;place-items:center;font-size:28px;color:#fff}
-    .asistencias{background:#002663}
-    .minutas{background:#b45309}
-    .pase-lista{background:#047857}
-    .texto{min-width:0}
-    .texto strong{display:block;font-size:18px;margin-bottom:4px}
-    .texto span{display:block;color:#64748b;font-size:14px;line-height:1.35}
-    .flecha{margin-left:auto;font-size:24px;color:#94a3b8;flex-shrink:0}
-    footer{text-align:center;color:#64748b;font-size:12px;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}
-    @media (max-width:420px){
-      header{padding:calc(38px + env(safe-area-inset-top, 0px)) 16px 18px}
-      header h1{font-size:21px}
-      .proyecto{padding:14px;gap:12px;min-height:96px;border-radius:14px}
-      .icono{width:48px;height:48px;flex:0 0 48px;font-size:22px;border-radius:12px}
-      .texto strong{font-size:16px}
-      .texto span{font-size:13px}
-    }
+    body{margin:0;min-height:100vh;background:#fff}
+    header{padding:calc(28px + env(safe-area-inset-top, 0px)) 20px 12px;width:min(680px,100%);margin:0 auto}
+    header .marca{font-size:12px;font-weight:700;letter-spacing:.08em;color:#4338ca;text-transform:uppercase}
+    header h1{margin:6px 0 2px;font-size:24px;color:#0b1437}
+    header p{margin:0;color:#475569;font-size:14px}
+    main{width:min(680px,calc(100% - 32px));margin:0 auto;display:grid;gap:18px}
+    h2{margin:6px 2px 0;font-size:13px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.05em}
+    .bloques{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .bloque{display:flex;flex-direction:column;gap:10px;min-height:132px;padding:16px;color:#0f172a;background:#fff;border:1px solid #e2e8f0;border-radius:18px;text-decoration:none;box-shadow:0 2px 10px rgba(15,23,42,.06)}
+    .bloque:active,.proyecto:active{transform:scale(.985)}
+    .bloque strong{font-size:16px;line-height:1.2}
+    .bloque span.desc{color:#475569;font-size:13px;line-height:1.3}
+    .icono{width:46px;height:46px;flex:0 0 46px;border-radius:14px;display:grid;place-items:center;font-size:22px}
+    .i-asis{background:#dcfce7;color:#166534}.i-alum{background:#e0e7ff;color:#3730a3}
+    .i-cal{background:#fef3c7;color:#92400e}.i-just{background:#cffafe;color:#155e75}
+    .i-panel{background:#ede9fe;color:#5b21b6}.i-min{background:#ffedd5;color:#9a3412}
+    .lista{display:grid;gap:10px}
+    .proyecto{display:flex;align-items:center;gap:14px;min-height:76px;padding:14px;color:#0f172a;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-decoration:none}
+    .texto{min-width:0}.texto strong{display:block;font-size:16px;margin-bottom:2px}
+    .texto span{display:block;color:#475569;font-size:13px;line-height:1.35}
+    .flecha{margin-left:auto;font-size:22px;color:#94a3b8;flex-shrink:0}
+    a:focus-visible{outline:3px solid rgba(67,56,202,.45);outline-offset:2px}
+    footer{text-align:center;color:#64748b;font-size:11px;padding:24px 16px calc(20px + env(safe-area-inset-bottom))}
+    @media (max-width:360px){.bloques{grid-template-columns:1fr}.bloque{min-height:0;flex-direction:row;align-items:center}}
   </style>
 </head>
 <body>
   <header>
-    <div aria-hidden="true">UNAM · CCH</div>
+    <div class="marca">UNAM · CCH</div>
     <h1>CCH Proyectos</h1>
-    <p>Elige el módulo que deseas usar</p>
+    <p>Elige un apartado. Primero eliges el grupo.</p>
   </header>
   <main>
-    <a class="proyecto" href="./asistencias/index.html?modo=pase-lista">
-      <span class="icono pase-lista" aria-hidden="true">&#10003;</span>
-      <span class="texto"><strong>Pasar asistencia</strong><span>Acceso rápido a cursos y lista de alumnos.</span></span>
-      <span class="flecha" aria-hidden="true">&#8250;</span>
-    </a>
-    <a class="proyecto" href="./asistencias/index.html">
-      <span class="icono asistencias" aria-hidden="true">&#127891;</span>
-      <span class="texto"><strong>Asistencias CCH</strong><span>Alumnos, asistencia, calificaciones, equipos y exámenes.</span></span>
-      <span class="flecha" aria-hidden="true">&#8250;</span>
-    </a>
-    <a class="proyecto" href="./minutas/index.html">
-      <span class="icono minutas" aria-hidden="true">&#128221;</span>
-      <span class="texto"><strong>Minutas CCH</strong><span>Sesiones, pendientes, hitos y evidencias de proyectos.</span></span>
-      <span class="flecha" aria-hidden="true">&#8250;</span>
-    </a>
+    <section aria-labelledby="t-grupos">
+      <h2 id="t-grupos">Mis grupos</h2>
+      <div class="bloques" style="margin-top:10px">
+        <a class="bloque" href="./asistencias/index.html?modo=pase-lista&amp;seccion=asistencia">
+          <span class="icono i-asis" aria-hidden="true">&#10003;</span>
+          <strong>Pasar asistencia</strong><span class="desc">Lista de hoy, alumno por alumno.</span>
+        </a>
+        <a class="bloque" href="./asistencias/index.html?modo=pase-lista&amp;seccion=alumnos">
+          <span class="icono i-alum" aria-hidden="true">&#128100;</span>
+          <strong>Datos del alumno</strong><span class="desc">Cuenta, faltas, promedio y SIAE.</span>
+        </a>
+        <a class="bloque" href="./asistencias/index.html?modo=pase-lista&amp;seccion=calificaciones">
+          <span class="icono i-cal" aria-hidden="true">&#128203;</span>
+          <strong>Calificaciones</strong><span class="desc">En vertical, sin tablas.</span>
+        </a>
+        <a class="bloque" href="./asistencias/index.html?modo=pase-lista&amp;seccion=justificantes">
+          <span class="icono i-just" aria-hidden="true">&#128197;</span>
+          <strong>Justificantes</strong><span class="desc">Elige la fecha y cambia la marca.</span>
+        </a>
+      </div>
+    </section>
+    <section aria-labelledby="t-mas">
+      <h2 id="t-mas">Más</h2>
+      <div class="lista" style="margin-top:10px">
+        <a class="proyecto" href="./asistencias/index.html">
+          <span class="icono i-panel" aria-hidden="true">&#127891;</span>
+          <span class="texto"><strong>Panel completo</strong><span>Ponderaciones, proyectos, tareas, extracurriculares y exámenes.</span></span>
+          <span class="flecha" aria-hidden="true">&#8250;</span>
+        </a>
+        <a class="proyecto" href="./minutas/index.html">
+          <span class="icono i-min" aria-hidden="true">&#128221;</span>
+          <span class="texto"><strong>Minutas CCH</strong><span>Sesiones, pendientes, hitos y evidencias de proyectos.</span></span>
+          <span class="flecha" aria-hidden="true">&#8250;</span>
+        </a>
+      </div>
+    </section>
   </main>
-  <footer>CCH-UNAM · Aplicación móvil</footer>
+  <footer>Autor: Pedro Nequiz · 2026</footer>
 </body>
 </html>

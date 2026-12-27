@@ -12,10 +12,10 @@
 const CONFIG = {
   // URL del Web App para la página web. En el APK se solicita si no hay una URL válida guardada.
   API_URL: "",
-  VERSION: "7.6",
+  VERSION: "8.0",
   REQUEST_TIMEOUT_MS: 45000,
   SYNC_TIMEOUT_MS: 330000,
-  UPLOAD_CHUNK_TIMEOUT_MS: 90000,
+  UPLOAD_CHUNK_TIMEOUT_MS: 300000,   // un bloque de 2 MB en red móvil lenta puede tardar varios minutos
   SEARCH_DEBOUNCE_MS: 200,
   RISK_THRESHOLD: 6,        // calificación menor a esto = en riesgo
   FALTAS_UMBRAL: 4,         // más de 4 faltas → número de cuenta en rojo pastel
@@ -135,6 +135,52 @@ const ApiUrl = {
 };
 
 /** Celular: menos de 768 px de ancho. */
+/** Orden y búsqueda de las tablas. Solo cambian la vista: los datos conservan el orden de la hoja. */
+const Rows = {
+  collator: new Intl.Collator("es", { sensitivity: "base", numeric: true }),
+  /** Todas las palabras, en cualquier orden y sin importar acentos. */
+  match(query, ...texts) {
+    if (!query) return true;
+    const text = Fmt.normalize(texts.filter(Boolean).join(" "));
+    return query.split(/\s+/).filter(Boolean).every(word =>
+      // «equipo 3» busca el número 3, no cualquier cuenta que lo contenga
+      /^\d{1,2}$/.test(word) ? text.split(/\D+/).includes(word) : text.includes(word));
+  },
+  /** Copia ordenada; lo vacío siempre queda al final y los empates van por nombre. */
+  sort(list, state, values) {
+    const empty = v => v === null || v === undefined || v === "";
+    const compare = (a, b) => typeof a === "number" && typeof b === "number" ? a - b : Rows.collator.compare(String(a), String(b));
+    return list.slice().sort((x, y) => {
+      const a = values[state.key](x), b = values[state.key](y);
+      if (empty(a) || empty(b)) { if (empty(a) !== empty(b)) return empty(a) ? 1 : -1; }
+      else { const c = compare(a, b) * state.dir; if (c) return c; }
+      return Rows.collator.compare(values.nombre(x) || "", values.nombre(y) || "");
+    });
+  },
+  /** Encabezado que ordena al hacer clic. */
+  head(state, key, label, redraw, { cls = "", title = "", first = 1 } = {}) {
+    const mark = icon("chevron-expand", "sort-mark");
+    const button = h("button", { type: "button", class: "th-sort", title: `${title ? `${title}. ` : ""}Clic para ordenar` }, label, mark);
+    const th = h("th", { class: cls }, button);
+    const paint = () => {
+      const on = state.key === key;
+      th.setAttribute("aria-sort", !on ? "none" : state.dir === 1 ? "ascending" : "descending");
+      mark.className = `bi bi-${!on ? "chevron-expand" : state.dir === 1 ? "sort-down-alt" : "sort-up"} sort-mark`;
+    };
+    paint();
+    button.addEventListener("click", () => {
+      state.dir = state.key === key ? -state.dir : first;
+      state.key = key;
+      th.parentElement.querySelectorAll("th").forEach(x => x.paintSort && x.paintSort());
+      redraw();
+    });
+    th.paintSort = paint;
+    return th;
+  },
+  counter() { return h("span", { class: "row-count", role: "status", "aria-live": "polite" }); },
+  count(el, shown, total, noun) { el.textContent = shown === total ? `${total} ${noun}` : `${shown} de ${total} ${noun}`; }
+};
+
 const Mobile = {
   query: window.matchMedia ? window.matchMedia("(max-width: 767.98px)") : null,
   is() { return !!(this.query && this.query.matches); }
@@ -299,15 +345,18 @@ const Api = {
     }
     return promise;
   },
+  /** Bloque de PDF: igual que call("uploadEvidenceChunk"), pero se puede interrumpir. */
+  uploadChunk(params, controller) {
+    return Api._call("uploadEvidenceChunk", params, "student", `${params.uploadId}-${params.chunkIndex}`, controller);
+  },
   enqueueBackground(action, params = {}, auth = null, options = {}) {
     return ApiQueue.enqueue(action, params, auth, Object.assign({}, options, { background: true }));
   },
-  async _call(action, params = {}, auth = null, requestId = "") {
+  async _call(action, params = {}, auth = null, requestId = "", controller = new AbortController()) {
     const token = auth === "admin" ? Session.get("admin")
       : auth === "student" ? (Session.get("student") || {}).token
       : undefined;
 
-    const controller = new AbortController();
     const timeoutMs = action === "uploadEvidenceChunk" ? CONFIG.UPLOAD_CHUNK_TIMEOUT_MS
       : action === "syncAllAttendance" ? CONFIG.SYNC_TIMEOUT_MS : CONFIG.REQUEST_TIMEOUT_MS;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -467,10 +516,23 @@ const ApiQueue = {
     return true;
   },
 
+  /** Primer envío que tiene sesión para salir; los de otra sesión esperan sin estorbar.
+   *  En el APK la cola se detiene sin conexión o ante una solicitud que requiere revisión, para conservar el orden. */
+  nextJob() {
+    if (navigator.onLine === false) return null;
+    for (const job of this.jobs) {
+      if (job.state === "error" || job.state === "conflict") return null;
+      if (this.hasCredentials(job)) return job;
+    }
+    return null;
+  },
+
   kick() {
     if (this.running || !this.jobs.length) return;
     clearTimeout(this.retryTimer);
-    const wait = Number(this.jobs[0].nextAttemptAt) - Date.now();
+    const next = this.nextJob();
+    if (!next) return;
+    const wait = Number(next.nextAttemptAt) - Date.now();
     if (wait > 0) {
       this.retryTimer = setTimeout(() => this.kick(), wait);
       return;
@@ -483,20 +545,22 @@ const ApiQueue = {
     this.running = true;
     try {
       while (this.jobs.length) {
-        const job = this.jobs[0];
-        if (!navigator.onLine || job.state === "error" || job.state === "conflict") break;
-        if (!this.hasCredentials(job)) break;
+        const job = this.nextJob();
+        if (!job) break;
         try {
           const result = await Api._call(job.action, job.params, job.auth, job.id);
           try { await this.remove(job); }
           catch (storageError) { UI.toast("danger", `La solicitud se completó, pero no se pudo retirar de la cola local: ${storageError.message}`); }
-          this.jobs.shift();
+          this.jobs.splice(this.jobs.indexOf(job), 1);
           const waiter = this.waiters.get(job.id);
           if (waiter && waiter.resolve) waiter.resolve(result);
           else if (job.background) {
             if (job.action === "saveTeamEval") Admin.confirmTeamEvalSynced(job.params.teamId);
             UI.toast("success", result.message || "Calificación sincronizada.");
-          } else UI.toast("success", `Solicitud «${job.action}» sincronizada.`);
+          }
+          // La página se cerró justo al iniciar la carga: se libera el lugar para poder reintentar
+          else if (job.action === "beginEvidenceUpload") { if (result.uploadId) Uploads.release(result.uploadId); }
+          else UI.toast("success", `Solicitud «${job.action}» sincronizada.`);
           this.waiters.delete(job.id);
           this.render();
         } catch (error) {
@@ -521,14 +585,22 @@ const ApiQueue = {
             this.retryTimer = setTimeout(() => this.kick(), delay);
             return;
           }
+          const waiter = this.waiters.get(job.id);
+          if (waiter && waiter.reject) {
+            // Hay una pantalla esperando: el aviso le llega directo y la solicitud no se queda bloqueando la cola
+            try { await this.remove(job); }
+            catch (storageError) { UI.toast("danger", `No se pudo retirar la solicitud fallida de la cola local: ${storageError.message}`); }
+            this.jobs.splice(this.jobs.indexOf(job), 1);
+            waiter.reject(error);
+            this.waiters.delete(job.id);
+            this.render();
+            continue;
+          }
           job.state = error.code === "CONFLICT" ? "conflict" : "error";
           job.error = error.message;
           try { await this.persist(job); }
           catch (storageError) { UI.toast("danger", `No se pudo conservar la solicitud para revisión: ${storageError.message}`); }
-          const waiter = this.waiters.get(job.id);
-          if (waiter && waiter.reject) waiter.reject(error);
-          else UI.toast("danger", `No se completó «${job.action}». Se conserva para revisión: ${error.message}`);
-          this.waiters.delete(job.id);
+          UI.toast("danger", `No se completó «${job.action}». Se conserva para revisión: ${error.message}`);
           this.render();
           break;
         }
@@ -1164,7 +1236,9 @@ const Cache = {
    * Invalida solo lo que la escritura tocó (antes: TODOS los grupos + boot
    * en cada guardado). params es lo que se envió al servidor.
    */
+  epoch: 0,   // cambia con cada escritura: lo pedido antes ya no se considera vigente
   invalidate(action, params = {}) {
+    Cache.epoch++;
     if (!Cache.on()) return;
     const p = params || {};
     const id = p.idCurso || "";
@@ -1399,7 +1473,6 @@ const Psi = {
 const App = {
   init() {
     Prefs.load();
-    Cache.prune();
     Session.load();
     App.applyTheme();
     App.applyRows();
@@ -1414,6 +1487,7 @@ const App = {
     $("student-login").addEventListener("submit", Student.login);
     $("roll-back-courses").addEventListener("click", () => PaseLista.showCourses());
     $("roll-refresh").addEventListener("click", () => PaseLista.refresh());
+    PaseLista.initSections();
 
     if (Prefs.get("remember")) {
       $("login-cuenta").value = Prefs.get("cuenta") || "";
@@ -1493,7 +1567,13 @@ const App = {
       });
     } catch (e) {}
 
+    Uploads.init();
     App.route();
+    // La limpieza de la caché lee y analiza todo lo guardado; se hace cuando la
+    // página ya está en pantalla (Cache.get ya ignora lo caducado).
+    const prune = () => Cache.prune();
+    if ("requestIdleCallback" in window) window.requestIdleCallback(prune, { timeout: 5000 });
+    else window.setTimeout(prune, 2000);
   },
 
   show(view) {
@@ -1660,6 +1740,8 @@ const App = {
   },
 
   async logout() {
+    if (Uploads.active) return UI.toast("warning", "Se está subiendo un PDF. Espera a que termine o cancélalo antes de salir.");
+    Uploads.close();
     await ApiQueue.init();
     if (ApiQueue.jobs.length) {
       UI.toast("warning", "Hay solicitudes guardándose o esperando conexión. Espera a que se sincronicen antes de cerrar sesión.");
@@ -1678,6 +1760,8 @@ const App = {
 
   sessionExpired(auth, message) {
     Session.clear(auth === "admin" ? "admin" : "student");
+    // Sin sesión no deben quedar datos de alumnos guardados en el equipo
+    if (auth === "admin") { Cache.epoch++; Cache.clear(); }
     UI.toast("warning", message);
     App.route();
   },
@@ -1728,6 +1812,306 @@ const App = {
       }, icon("arrow-counterclockwise"), " Restablecer")
     );
     bootstrap.Modal.getOrCreateInstance($("modal-prefs")).show();
+  }
+};
+
+/* ============================================================
+   SUBIDA DE PDF DEL ALUMNO
+   Misma conexión de siempre (beginEvidenceUpload → uploadEvidenceChunk),
+   pensada para celular y redes que se cortan:
+     · cada bloque se reintenta; nunca se empieza de cero por una falla de red
+     · si la página se cierra, se continúa al elegir el mismo archivo
+     · solo se da por enviado cuando el servidor confirma el archivo completo
+   ============================================================ */
+const Uploads = {
+  KEY: "cch.upload",                         // solo el avance; nunca el archivo ni el token
+  TTL_MS: 23 * 60 * 60 * 1000,               // el servidor conserva la carga 24 h
+  WAITS_MS: [1500, 3000, 6000, 12000, 20000, 30000, 30000],
+  // Fallas pasajeras de Drive o de la red: se repite el mismo bloque
+  TEMPORARY: /Drive no confirmó|Drive no pudo|avance de la carga|quedó incompleta|Servidor ocupado|lock|Service invoked too many/i,
+  active: null,                              // { file, meta, label, total, sent, controller, cancelled }
+  last: null,                                // para «Reintentar»
+  wake: null,
+
+  saved() {
+    try {
+      const r = JSON.parse(localStorage.getItem(Uploads.KEY) || "null");
+      return r && Date.now() - r.t < Uploads.TTL_MS ? r : null;
+    } catch (e) { return null; }
+  },
+  save(record) {
+    try { record ? localStorage.setItem(Uploads.KEY, JSON.stringify(record)) : localStorage.removeItem(Uploads.KEY); }
+    catch (e) { /* sin almacenamiento: solo se pierde la opción de continuar tras cerrar */ }
+  },
+  slotOf(meta) {
+    return meta.purpose === "project" ? `p|${meta.teamId}|${meta.projectId}` : `x|${meta.idCurso}|${Fmt.normalize(meta.titulo).replace(/\s+/g, " ").trim()}`;
+  },
+
+  async bytes(blob) {
+    try {
+      const buffer = await new Response(blob).arrayBuffer();
+      if (buffer.byteLength !== blob.size) throw new Error("incompleto");
+      return new Uint8Array(buffer);
+    } catch (e) {
+      throw new Error("Tu dispositivo no pudo leer el PDF completo. Si está en la nube, descárgalo primero al teléfono y vuelve a elegirlo.");
+    }
+  },
+  base64(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    return btoa(text);
+  },
+  async digest(bytes) {
+    if (!window.crypto || !crypto.subtle) return "";
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return Array.from(hash.slice(0, 12), b => b.toString(16).padStart(2, "0")).join("");
+  },
+
+  /** Revisa el archivo antes de gastar datos. Devuelve el nombre con .pdf (Android a veces lo quita). */
+  async check(file) {
+    const max = (Student.data.maxFileMb || 100) * 1024 * 1024;
+    if (!file.size) throw new Error("El archivo está vacío. Vuelve a descargarlo y elígelo de nuevo.");
+    if (file.size > max) throw new Error(`El PDF pesa ${Student.fileSizeText(file.size)} y el máximo es ${Math.round(max / 1024 / 1024)} MB.`);
+    const text = async (a, b) => String.fromCharCode.apply(null, await Uploads.bytes(file.slice(a, b)));
+    if (!(await text(0, 1024)).includes("%PDF-")) throw new Error("El archivo no es un PDF. Conviértelo a PDF y vuelve a elegirlo.");
+    // Todo PDF termina con %%EOF: si falta, el archivo ya venía cortado
+    if (!(await text(Math.max(0, file.size - 4096), file.size)).includes("%%EOF")) {
+      throw new Error("El PDF está incompleto desde tu dispositivo (le falta el final). Ábrelo para revisarlo, vuelve a descargarlo y elígelo de nuevo.");
+    }
+    return /\.pdf$/i.test(file.name) ? file.name : `${file.name || "evidencia"}.pdf`;
+  },
+
+  async start(file, meta, label) {
+    if (Uploads.active) throw new Error("Ya se está subiendo un PDF. Espera a que termine.");
+    const up = Uploads.active = Uploads.last = { file, meta, label, total: file.size, sent: 0, controller: null, cancelled: false };
+    Uploads.keepAwake();
+    Uploads.paint("Revisando el PDF…");
+    try {
+      await Uploads.run(up);
+      Uploads.paint("Comprobando que quedó registrado…");
+      const registered = await Uploads.confirm(up);
+      Uploads.active = null;
+      Uploads.last = null;
+      Uploads.finish(registered);
+      return registered;
+    } catch (error) {
+      Uploads.active = null;
+      if (up.cancelled) { Uploads.close(); return false; }
+      Uploads.fail(up, error);
+      error.shown = true;
+      throw error;
+    } finally {
+      Uploads.releaseWake();
+    }
+  },
+
+  async run(up) {
+    const { file, meta } = up;
+    const name = await Uploads.check(file);
+    const slot = Uploads.slotOf(meta);
+    let record = Uploads.saved();
+    if (record && !(await Uploads.sameFile(record, file, slot))) {
+      Uploads.release(record.uploadId);
+      record = null;
+    }
+    if (!record) {
+      Uploads.paint("Conectando con el servidor…");
+      const started = await Api.call("beginEvidenceUpload", Object.assign({}, meta, { name, size: file.size }), "student");
+      if (!started.uploadId || !Number.isSafeInteger(started.chunkSize) || started.chunkSize <= 0) {
+        throw new Error("El servidor devolvió datos de carga inválidos. Actualiza la página e inténtalo de nuevo.");
+      }
+      record = { uploadId: started.uploadId, chunkSize: started.chunkSize, size: file.size, slot, meta, label: up.label, hashes: [], t: Date.now() };
+      Uploads.save(record);
+    }
+    const size = record.chunkSize;
+    const total = Math.ceil(file.size / size);
+    const read = async i => {
+      const bytes = await Uploads.bytes(file.slice(i * size, Math.min((i + 1) * size, file.size)));
+      return { data: Uploads.base64(bytes), hash: await Uploads.digest(bytes) };
+    };
+    // Si ya se confirmaron todos pero faltó la última respuesta, se repite el último bloque
+    let index = Math.min(record.hashes.length, total - 1);
+    up.sent = index * size;
+    let block = read(index);
+    for (; index < total; index++) {
+      const { data, hash } = await block;
+      // El siguiente bloque se prepara mientras este viaja
+      if (index + 1 < total) { block = read(index + 1); block.catch(() => {}); }
+      const result = await Uploads.sendBlock(up, record, index, total, data);
+      record.hashes[index] = hash;
+      record.t = Date.now();
+      Uploads.save(record);
+      up.sent = Math.min((index + 1) * size, file.size);
+      if (result.complete) {
+        Uploads.save(null);
+        up.sent = file.size;
+        return;
+      }
+      if (index + 1 === total || (result.nextChunk !== undefined && result.nextChunk !== index + 1)) {
+        throw new Error("El servidor no confirmó el archivo completo.");
+      }
+    }
+  },
+
+  /** Envía un bloque y lo repite hasta que el servidor lo confirma. */
+  async sendBlock(up, record, index, total, data) {
+    const step = total > 1 ? `Parte ${index + 1} de ${total}` : "Enviando";
+    for (let attempt = 0; ; attempt++) {
+      if (up.cancelled) throw new Error("Carga cancelada.");
+      if (navigator.onLine === false || document.hidden) await Uploads.waitReady(up);
+      Uploads.paint(attempt ? `${step} · reintento ${attempt}` : step, true);
+      up.controller = new AbortController();
+      try {
+        return await Api.uploadChunk({ uploadId: record.uploadId, chunkIndex: index, data }, up.controller);
+      } catch (error) {
+        if (up.cancelled) throw error;
+        const temporary = error.code === "NETWORK" || (error.code !== "AUTH" && Uploads.TEMPORARY.test(error.message));
+        if (!temporary) {
+          // Con la sesión vencida la carga sigue viva: se continúa al volver a entrar
+          if (error.code !== "AUTH") { Uploads.release(record.uploadId); Uploads.save(null); }
+          throw error;
+        }
+        // Un corte por apagar la pantalla o quedarse sin internet no gasta intentos
+        if (navigator.onLine === false || document.hidden) { attempt--; continue; }
+        if (attempt >= Uploads.WAITS_MS.length) {
+          const failure = new Error("La conexión falló varias veces. Lo que ya subió está guardado: busca mejor señal y toca «Reintentar».");
+          failure.code = "NETWORK";
+          throw failure;
+        }
+        Uploads.paint(`Conexión inestable; se reintenta en ${Math.round(Uploads.WAITS_MS[attempt] / 1000)} s`);
+        await Uploads.pause(Uploads.WAITS_MS[attempt]);
+      } finally {
+        up.controller = null;
+      }
+    }
+  },
+
+  /** Espera, pero despierta antes si vuelve la señal o la página. */
+  pause(ms) {
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(timer); window.removeEventListener("online", done); resolve(); };
+      const timer = setTimeout(done, ms);
+      window.addEventListener("online", done);
+    });
+  },
+  async waitReady(up) {
+    while (!up.cancelled && (navigator.onLine === false || document.hidden)) {
+      Uploads.paint(navigator.onLine === false ? "Sin internet. Continuará solo cuando vuelva la señal" : "En pausa. Continuará al volver a esta página");
+      await new Promise(resolve => {
+        const done = () => { clearTimeout(timer); window.removeEventListener("online", done); document.removeEventListener("visibilitychange", done); resolve(); };
+        const timer = setTimeout(done, 5000);
+        window.addEventListener("online", done);
+        document.addEventListener("visibilitychange", done);
+      });
+    }
+  },
+
+  /** Para continuar, cada parte ya subida debe ser idéntica a la del archivo elegido. */
+  async sameFile(record, file, slot) {
+    if (record.slot !== slot || record.size !== file.size || !record.chunkSize) return false;
+    if (record.hashes.length) Uploads.paint("Comprobando lo que ya se había subido…");
+    for (let i = 0; i < record.hashes.length; i++) {
+      const bytes = await Uploads.bytes(file.slice(i * record.chunkSize, Math.min((i + 1) * record.chunkSize, file.size)));
+      if (!record.hashes[i] || record.hashes[i] !== await Uploads.digest(bytes)) return false;
+    }
+    return true;
+  },
+
+  /** Vuelve a leer los datos del alumno y busca la evidencia ya registrada. */
+  async confirm(up) {
+    try {
+      const data = await Api.call("studentData", {}, "student");
+      Student.data = data;
+      const m = up.meta;
+      const key = text => Fmt.normalize(text).replace(/\s+/g, " ").trim();
+      return m.purpose === "project"
+        ? data.courses.some(c => c.projects.some(p => p.id === m.projectId && p.team && p.team.evidence))
+        : data.evidences.some(e => e.idCurso === m.idCurso && key(e.titulo) === key(m.titulo));
+    } catch (e) { return null; }           // completo en el servidor; solo faltó volver a leer
+  },
+
+  release(uploadId) {
+    Api.call("cancelEvidenceUpload", { uploadId }, "student")
+      .catch(error => console.error("No se pudo liberar la carga de evidencia incompleta.", error));
+  },
+  cancel() {
+    const record = Uploads.saved();
+    if (Uploads.active) {
+      Uploads.active.cancelled = true;
+      if (Uploads.active.controller) Uploads.active.controller.abort();
+    }
+    if (record) Uploads.release(record.uploadId);
+    Uploads.save(null);
+    Uploads.last = null;
+    Uploads.close();
+  },
+
+  async keepAwake() {
+    try { if (navigator.wakeLock && !document.hidden) Uploads.wake = await navigator.wakeLock.request("screen"); } catch (e) { /* opcional */ }
+  },
+  releaseWake() {
+    if (Uploads.wake) Uploads.wake.release().catch(() => {});
+    Uploads.wake = null;
+  },
+
+  /* ---- Aviso fijo: sigue visible aunque el alumno cambie de pestaña ---- */
+  dock(kind, iconName, title, text, { bar = null, moving = false, actions = [] } = {}) {
+    let box = $("upload-dock");
+    if (!box) { box = h("aside", { id: "upload-dock", "aria-label": "Subida de PDF" }); document.body.append(box); }
+    box.className = `upload-dock is-${kind}${moving ? " is-uploading" : ""}`;
+    box.replaceChildren(...kids(
+      h("div", { class: "upload-dock-head" }, icon(iconName), h("strong", { text: title })),
+      bar === null ? null : h("div", { class: "progress", role: "progressbar", "aria-label": "Progreso de carga", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(bar) },
+        h("div", { class: "progress-bar", style: { width: `${Math.max(bar, moving ? 6 : 0)}%` } })),
+      h("div", { class: "upload-dock-text", role: kind === "error" ? "alert" : "status", text }),
+      actions.length ? h("div", { class: "upload-dock-actions" }, actions) : null));
+  },
+  close() { const box = $("upload-dock"); if (box) box.remove(); },
+  paint(status, moving = false) {
+    const up = Uploads.active;
+    if (!up || up.cancelled) return;
+    const percent = Math.min(100, Math.floor(up.sent / up.total * 100));
+    Uploads.dock("info", "cloud-arrow-up-fill", `Subiendo «${up.label}»`,
+      `${status}\n${percent}% · ${up.sent ? Student.fileSizeText(up.sent) : "0 KB"} de ${Student.fileSizeText(up.total)} confirmados. No cierres esta página.`,
+      { bar: percent, moving: moving || !up.sent, actions: [h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", onclick: Uploads.cancel }, icon("x-lg", "me-1"), "Cancelar")] });
+  },
+  finish(registered) {
+    const close = h("button", { class: "btn btn-sm btn-success", type: "button", onclick: Uploads.close }, icon("check-lg", "me-1"), "Entendido");
+    if (registered === false) {
+      Uploads.dock("error", "exclamation-triangle-fill", "Revisa tu evidencia", "El servidor recibió el PDF completo, pero no aparece en tu lista. Actualiza la página; si sigue sin aparecer, avisa a tu profesor.", { actions: [close] });
+    } else {
+      Uploads.dock("ok", "check-circle-fill", "PDF enviado completo", "El servidor confirmó todas las partes. Tu profesor lo revisará.", { bar: 100, actions: [close] });
+    }
+  },
+  fail(up, error) {
+    Uploads.dock("error", "exclamation-triangle-fill", "Tu PDF no se envió", error.message, {
+      bar: up.sent ? Math.floor(up.sent / up.total * 100) : null,
+      actions: [
+        error.code === "NETWORK" ? h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Uploads.resume(up.file, up.meta, up.label) }, icon("arrow-clockwise", "me-1"), "Reintentar") : null,
+        h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", onclick: error.code === "NETWORK" ? Uploads.cancel : Uploads.close }, error.code === "NETWORK" ? "Cancelar" : "Cerrar")
+      ].filter(Boolean)
+    });
+  },
+  resume(file, meta, label) {
+    return Uploads.start(file, meta, label).then(Student.afterUpload, () => { /* el aviso ya se mostró */ });
+  },
+  /** Al volver a entrar: ofrece terminar la carga que quedó a medias. */
+  offerResume() {
+    const record = Uploads.saved();
+    if (!record || Uploads.active || $("upload-dock")) return;
+    const input = h("input", { type: "file", class: "d-none", accept: "application/pdf,.pdf", "aria-label": "Elegir el mismo PDF" });
+    input.addEventListener("change", () => { if (input.files[0]) Uploads.resume(input.files[0], record.meta, record.label); });
+    Uploads.dock("error", "exclamation-triangle-fill", "Un PDF quedó a medias", `«${record.label}» no terminó de subir. Elige el mismo archivo y continuará donde se quedó.`, {
+      bar: Math.floor(Math.min(record.hashes.length * record.chunkSize, record.size) / record.size * 100),
+      actions: [input, h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => input.click() }, icon("file-earmark-pdf", "me-1"), "Elegir y continuar"),
+        h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", onclick: Uploads.cancel }, "Descartar")]
+    });
+  },
+  init() {
+    window.addEventListener("beforeunload", e => { if (Uploads.active) { e.preventDefault(); e.returnValue = ""; } });
+    // Sin señal no tiene caso esperar el bloque en curso: se corta y se repite al volver
+    window.addEventListener("offline", () => { if (Uploads.active && Uploads.active.controller) Uploads.active.controller.abort(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Uploads.active) Uploads.keepAwake(); });
   }
 };
 
@@ -1804,6 +2188,7 @@ const Student = {
       Student.courseIndex = Math.min(Student.courseIndex, Math.max(Student.data.courses.length - 1, 0));
       Student.render();
       App.showOfflineNotice("");
+      Uploads.offerResume();
     } catch (error) {
       if (error.code === "AUTH") return;
       if (cached) {
@@ -1972,11 +2357,11 @@ const Student = {
     return { file, details };
   },
 
-  createUploadProgress() {
-    return h("div", { class: "student-upload-progress d-none mt-3" },
-      h("div", { class: "progress", role: "progressbar", "aria-label": "Progreso de carga", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" },
-        h("div", { class: "progress-bar", style: { width: "0%" } })),
-      h("div", { class: "small text-body-secondary mt-2", role: "status", "aria-live": "polite", text: "Listo para iniciar." }));
+  /** Actualiza la vista sin borrar lo que el alumno esté escribiendo. */
+  afterUpload(sent) {
+    if (!Student.data || $("view-student").classList.contains("d-none")) return;
+    const typing = $("stu-content").contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (sent === null) Student.load(); else if (sent && !typing) Student.render();
   },
 
   fileSizeText(bytes) {
@@ -1986,7 +2371,6 @@ const Student = {
   projectEvidenceForm(project, course, team) {
     const picker = Student.createPdfPicker(`project-pdf-${project.id}`);
     const { file, details } = picker;
-    const progress = Student.createUploadProgress();
     const submit = h("button", { class: "btn btn-primary student-upload-submit", type: "submit" }, icon("upload", "me-1"), "Subir evidencia PDF");
     return h("form", {
       class: "student-pdf-form border-top pt-3 mt-3",
@@ -1994,25 +2378,17 @@ const Student = {
         event.preventDefault();
         const selected = file.files[0];
         if (!selected) return;
-        progress.classList.remove("d-none");
-        Student.paintUploadProgress(progress, 0, selected.size, "Preparando la carga segura…");
+        const meta = { purpose: "project", idCurso: course.idCurso, projectId: project.id, teamId: team.id };
         try {
-          await UI.busy(submit, () => Student.uploadEvidencePdf(selected, {
-            purpose: "project", idCurso: course.idCurso, projectId: project.id, teamId: team.id
-          }, (bytes, status, uploading) => Student.paintUploadProgress(progress, bytes, selected.size, status, uploading)));
-          UI.toast("success", "Evidencia del proyecto enviada al equipo.");
-          Student.load();
-        } catch (error) {
-          Student.paintUploadProgress(progress, Number(progress.dataset.sent) || 0, selected.size, `Carga interrumpida. ${error.message}`);
-          if (error.code !== "AUTH") UI.toast("danger", error.message);
-        }
+          Student.afterUpload(await UI.busy(submit, () => Uploads.start(selected, meta, project.nombre)));
+        } catch (error) { if (!error.shown) UI.toast("warning", error.message); }
       }
     },
       h("label", { class: "form-label small fw-semibold mb-2", for: file.id }, `Evidencia del equipo (PDF, máximo ${Student.data.maxFileMb || 100} MB)`),
       file,
       details,
       h("div", { class: "form-text" }, "Una sola carga por equipo y proyecto. Si el profesor la elimina, podrán subir otra."),
-      progress, submit);
+      submit);
   },
 
   teamForm(project, course) {
@@ -2068,7 +2444,6 @@ const Student = {
     const desc = h("textarea", { class: "form-control", id: "ev-desc", rows: "2", maxlength: "1000", placeholder: "¿Qué hiciste? (opcional)" });
     const picker = Student.createPdfPicker("ev-file");
     const { file, details } = picker;
-    const progress = Student.createUploadProgress();
     const submit = h("button", { class: "btn btn-primary student-upload-submit", type: "submit" }, icon("send", "me-1"), "Enviar evidencia");
 
     const form = h("form", {
@@ -2077,23 +2452,13 @@ const Student = {
         e.preventDefault();
         if (!data.courses.length) return UI.toast("warning", "No tienes grupos activos.");
         const selected = file.files[0];
+        if (!selected) return UI.toast("warning", "Adjunta el PDF de la actividad.");
+        const meta = { purpose: "extracurricular", idCurso: courseSelect.value, tipo: type.value, titulo: title.value, descripcion: desc.value };
         try {
-          await UI.busy(submit, async () => {
-            if (!selected) throw new Error("Adjunta el PDF de la actividad.");
-            progress.classList.remove("d-none");
-            Student.paintUploadProgress(progress, 0, selected.size, "Preparando la carga segura…");
-            await Student.uploadEvidencePdf(selected, {
-              purpose: "extracurricular", idCurso: courseSelect.value, tipo: type.value,
-              titulo: title.value, descripcion: desc.value
-            }, (bytes, status, uploading) => Student.paintUploadProgress(progress, bytes, selected.size, status, uploading));
-            UI.toast("success", "PDF enviado. Tu profesor lo revisará.");
-          });
-          form.reset();
-          Student.load();
-        } catch (error) {
-          if (selected) Student.paintUploadProgress(progress, Number(progress.dataset.sent) || 0, selected.size, `Carga interrumpida. ${error.message}`);
-          if (error.code !== "AUTH") UI.toast("danger", error.message);
-        }
+          const sent = await UI.busy(submit, () => Uploads.start(selected, meta, title.value));
+          if (sent !== false) form.reset();
+          Student.afterUpload(sent);
+        } catch (error) { if (!error.shown) UI.toast("warning", error.message); }
       }
     },
       h("div", { class: "card-header ev-form-header" }, icon("trophy", "me-2"), h("span", { class: "fw-semibold", text: "Registrar actividad extracurricular" })),
@@ -2104,7 +2469,7 @@ const Student = {
           h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold", for: "ev-title", text: "Actividad" }), title),
           h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold", for: "ev-desc", text: "Descripción" }), desc),
           h("div", { class: "col-12" }, h("label", { class: "form-label small fw-semibold mb-2", for: file.id }, icon("file-earmark-pdf", "me-1"), `Evidencia PDF (máximo ${data.maxFileMb} MB)`), file, details),
-          h("div", { class: "col-12" }, h("div", { class: "form-text" }, "Solo PDF y una evidencia por alumno, grupo y actividad. El profesor puede eliminarla para permitir una nueva carga."), progress))),
+          h("div", { class: "col-12" }, h("div", { class: "form-text" }, "Solo PDF y una evidencia por alumno, grupo y actividad. El profesor puede eliminarla para permitir una nueva carga.")))),
       h("div", { class: "card-footer bg-transparent border-0 text-end pt-0 pb-3 px-3" }, submit));
 
     const state = { Pendiente: ["warning", "hourglass-split", "En revisión"], Aplicada: ["success", "check-circle-fill", "Puntos aplicados"], Rechazada: ["danger", "x-circle-fill", "No aplica"] };
@@ -2126,68 +2491,6 @@ const Student = {
       : UI.empty("trophy", "Aún no registras actividades.");
 
     return h("div", {}, form, h("h2", { class: "h6 text-uppercase text-body-secondary mb-3", text: "Mis actividades" }), list);
-  },
-
-  paintUploadProgress(progress, sent, total, status = "", uploading = false) {
-    const percent = total > 0 ? Math.min(100, Math.round(sent / total * 100)) : 0;
-    progress.classList.toggle("is-uploading", uploading);
-    progress.setAttribute("aria-busy", String(uploading));
-    progress.querySelector(".progress-bar").style.width = `${percent}%`;
-    progress.querySelector(".progress").setAttribute("aria-valuenow", String(percent));
-    progress.dataset.sent = String(sent);
-    const summary = `${percent}% · ${Student.fileSizeText(sent)} de ${Student.fileSizeText(total)}`;
-    progress.querySelector(".progress").setAttribute("aria-valuetext", summary);
-    progress.lastElementChild.textContent = status ? `${status} · ${summary}` : `Subiendo PDF · ${summary}`;
-  },
-
-  async uploadEvidencePdf(file, metadata, onProgress) {
-    const maxBytes = (Student.data.maxFileMb || 100) * 1024 * 1024;
-    if (!/\.pdf$/i.test(file.name)) throw new Error("Selecciona un archivo PDF.");
-    if (file.size <= 0 || file.size > maxBytes) throw new Error(`El PDF debe pesar entre 1 byte y ${Math.round(maxBytes / 1024 / 1024)} MB.`);
-
-    onProgress(0, "Iniciando carga segura…", true);
-    const started = await Api.call("beginEvidenceUpload", Object.assign({}, metadata, {
-      name: file.name, size: file.size
-    }), "student");
-    onProgress(0, "Carga segura iniciada.", false);
-    let uploaded = 0;
-    try {
-      if (!started.uploadId || !Number.isSafeInteger(started.chunkSize) || started.chunkSize <= 0) {
-        throw new Error("El servidor devolvió datos de carga inválidos. Actualiza la página e inténtalo de nuevo.");
-      }
-      const totalChunks = Math.ceil(file.size / started.chunkSize);
-      for (let offset = 0, index = 0; offset < file.size; offset += started.chunkSize, index++) {
-        const blob = file.slice(offset, Math.min(offset + started.chunkSize, file.size));
-        onProgress(uploaded, `Preparando bloque ${index + 1} de ${totalChunks}…`, false);
-        const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(",")[1]);
-          reader.onerror = () => reject(new Error("No se pudo leer un bloque del PDF."));
-          reader.onabort = () => reject(new Error("Se interrumpió la lectura del PDF."));
-          reader.readAsDataURL(blob);
-        });
-        onProgress(uploaded, `Enviando bloque ${index + 1} de ${totalChunks}…`, true);
-        let result;
-        try {
-          result = await Api.call("uploadEvidenceChunk", { uploadId: started.uploadId, chunkIndex: index, data }, "student");
-        } finally {
-          onProgress(uploaded, `Confirmando bloque ${index + 1} de ${totalChunks}…`, false);
-        }
-        if (result.complete) {
-          onProgress(file.size, "PDF enviado y verificado.", false);
-          return result;
-        }
-        uploaded += blob.size;
-        onProgress(uploaded, `Bloque ${index + 1} de ${totalChunks} confirmado.`, false);
-        if (uploaded === file.size) throw new Error("La carga no se finalizó correctamente.");
-      }
-    } catch (error) {
-      if (navigator.onLine) {
-        Api.call("cancelEvidenceUpload", { uploadId: started.uploadId }, "student")
-          .catch(cancelError => console.error("No se pudo liberar la carga de evidencia incompleta.", cancelError));
-      }
-      throw error;
-    }
   }
 };
 
@@ -2236,6 +2539,7 @@ const Admin = {
 
   reset() {
     Admin.boot = null; Admin.group = null; Admin.dirty = new Map(); Admin.compDraft = null; Admin.evidence = null; Admin.activeTab = "asistencia";
+    Admin._prefetch = null;
     Admin.tabChangeAuthorized = null;
     Admin.pendingTabChange = false;
     Admin.tabChangeToken = (Admin.tabChangeToken || 0) + 1;
@@ -2371,6 +2675,14 @@ const Admin = {
       Admin.loadGroup();
     } else {
       UI.loading(Admin.content(), "Cargando panel…");
+      // Sin caché: el grupo guardado se pide junto con el panel (antes se pedía
+      // hasta que el panel respondía: dos esperas seguidas a Apps Script).
+      const saved = Prefs.get("admGroup");
+      if (saved) {
+        const promise = Api.call("groupData", { idCurso: saved }, "admin");
+        promise.catch(() => { /* loadGroup muestra el error */ });
+        Admin._prefetch = { id: saved, promise };
+      }
     }
     if (!navigator.onLine) {
       App.showOfflineNotice(cached
@@ -2432,6 +2744,8 @@ const Admin = {
       UI.loading(Admin.content());
       Admin.toolbar(Admin.content()).replaceChildren();
     }
+    const pre = Admin._prefetch;
+    Admin._prefetch = null;
     if (!navigator.onLine) {
       App.showOfflineNotice(cached
         ? "Sin conexión. Mostrando los últimos datos guardados de este grupo."
@@ -2440,13 +2754,14 @@ const Admin = {
       return;
     }
     try {
-      const fresh = await Api.call("groupData", { idCurso: id }, "admin");
+      const fresh = await (pre && pre.id === id ? pre.promise : Api.call("groupData", { idCurso: id }, "admin"));
       if (token !== Admin._loadToken) return;          // el usuario ya cambió de grupo
       Cache.set("g:" + id, fresh);
       App.showOfflineNotice("");
       const changed = !cached || JSON.stringify(cached.d) !== JSON.stringify(fresh);
       Admin.group = fresh;
       Admin.renderStats(false);
+      Admin.warmGroups();
       if (!changed) return;
       const busy = Admin.dirty.size || $("modal-generic").classList.contains("show");
       if (busy) UI.toast("info", "Hay datos más recientes; se mostrarán al recargar.");
@@ -2457,6 +2772,25 @@ const Admin = {
         else Admin.content().replaceChildren(UI.empty("exclamation-octagon", error.message));
       }
     }
+  },
+
+  /** Con el panel en reposo, adelanta los demás grupos activos, uno por uno, para que cambiar de grupo sea inmediato. */
+  warmGroups() {
+    clearTimeout(Admin._warmTimer);
+    if (!Cache.on() || !Admin.boot) return;
+    const next = () => {
+      const quiet = Session.get("admin") && !document.hidden && navigator.onLine !== false && !ApiQueue.jobs.length && !Admin.dirty.size;
+      const warmed = Admin._warmed || (Admin._warmed = new Set());
+      const g = Admin.boot && Admin.boot.groups.find(x => x.active && x.sheet && !warmed.has(x.id) && !Cache.get("g:" + x.id));
+      if (!g) return;
+      if (!quiet) { Admin._warmTimer = setTimeout(next, 15000); return; }
+      warmed.add(g.id);                                // un solo intento por sesión de página
+      const epoch = Cache.epoch;
+      Api.call("groupData", { idCurso: g.id }, "admin")
+        .then(data => { if (epoch === Cache.epoch) Cache.set("g:" + g.id, data); Admin._warmTimer = setTimeout(next, 1500); })
+        .catch(() => { /* se pedirá al abrir el grupo */ });
+    };
+    Admin._warmTimer = setTimeout(next, 4000);
   },
 
   /**
@@ -2592,7 +2926,7 @@ const Admin = {
   },
 
   searchBox(placeholder, onInput, value = "") {
-    return h("input", { type: "search", class: "form-control form-control-sm", placeholder, "aria-label": placeholder, value, style: { maxWidth: "260px" }, oninput: debounce(e => onInput(Fmt.normalize(e.target.value)), CONFIG.SEARCH_DEBOUNCE_MS) });
+    return h("input", { type: "search", class: "form-control form-control-sm", placeholder, "aria-label": placeholder, value, style: { maxWidth: "260px" }, autocomplete: "off", oninput: debounce(e => onInput(Fmt.normalize(e.target.value)), CONFIG.SEARCH_DEBOUNCE_MS) });
   },
 
   /**
@@ -2609,7 +2943,7 @@ const Admin = {
     const other = links.filter(l => l.rel === "otro");
 
     const wrap = h("div", { class: "name-wrap" },
-      h("a", { href: "#", class: "link-body-emphasis text-decoration-none", title: s.nombre, onclick: e => { e.preventDefault(); Admin.openProfile(s.cuenta); } }, s.nombre || "(sin nombre)"));
+      h("a", { href: "#", class: "link-body-emphasis text-decoration-none", title: s.nombre, ...Admin.profileHover(s.cuenta), onclick: e => { e.preventDefault(); Admin.openProfile(s.cuenta); } }, s.nombre || "(sin nombre)"));
 
     if (links.length) {
       const badges = h("span", { class: "d-inline-flex gap-1" },
@@ -2843,15 +3177,24 @@ const Admin = {
       cell.append(h("span", { class: "apk-matrix-account mono", text: s.cuenta }));
       return cell;
     };
+    const siaeOf = s => s.final === null || s.final === undefined
+      ? ""
+      : s.final < 4.9 ? "NP" : (s.entero ?? "");
+    const riskOrder = { alto: 2, medio: 1 };
+    const sortValues = {
+      cuenta: s => s.cuenta, nombre: s => s.nombre, riesgo: s => riskOrder[Parts.risk(s).level] || 0,
+      faltas: s => s.counts && s.counts.falta, justificantes: s => s.counts && s.counts.justificante,
+      asistencia: s => Parts.risk(s).pct, final: s => s.final, siae: s => { const v = siaeOf(s); return v === "NP" ? -1 : v; }
+    };
+    const rowCount = Rows.counter();
     const draw = (q = Admin._attQuery || "") => {
       Admin._attQuery = q;
-      const filteredStudents = g.students
-        .filter(s => (!q || s.cuenta.includes(q) || Fmt.normalize(s.nombre).includes(q)) && matchFilter(s))
+      const filteredStudents = Rows.sort(g.students.filter(s => Rows.match(q, s.nombre, s.cuenta) && matchFilter(s)), Admin.sorts.att, sortValues);
+      Rows.count(rowCount, filteredStudents.length, g.students.length, "alumnos");
       const rows = filteredStudents.map(s => {
           const studentCell = matrixStudentCell(s);
-          const siae = s.final === null || s.final === undefined
-            ? ""
-            : s.final < 4.9 ? "NP" : Math.floor(s.final + 0.4 + 1e-9);
+          // SIAE: el mismo entero que Apps Script escribe en Reporte_ (redondeo por materia de Ponderaciones)
+          const siae = siaeOf(s);
           if (view === "grades") {
             return h("tr", {}, studentCell,
               orderedComponents.map(comp => gradeCell(s, comp)),
@@ -2901,6 +3244,8 @@ const Admin = {
     };
 
     const th = (text, cls = "", title = null) => h("th", { class: cls, title, text });
+    const sortTh = (key, label, cls = "", title = "", first = 1) => Rows.head(Admin.sorts.att, key, label, () => draw(), { cls, title, first });
+    const siaeTitle = "Mismo valor que la hoja, con el redondeo elegido en Ponderaciones; NP si el promedio actual es menor a 4.9";
     // Encabezado de columna (no fecha) → clic abre la ponderación en un modal, resaltando su componente
     const linkTh = text => {
       const link = (g.columns || []).find(l => Fmt.normalize(l.columna) === Fmt.normalize(text));
@@ -2911,7 +3256,7 @@ const Admin = {
     };
     const componentTh = comp => h("th", { class: "col-linked text-center", title: `${isExtraCreditComponent(comp) ? "Puntos sobre el final" : `${Fmt.num(comp.ponderacion)}%`} · Escala 0–${comp.maximo}` },
       h("button", { type: "button", class: "th-link", onclick: () => Admin.weightsModal(comp.id) }, icon("sliders", "me-1"), comp.nombre),
-      h("div", { class: "small fw-normal text-body-secondary" }, isExtraCreditComponent(comp) ? "Sobre el final" : `${Fmt.num(comp.ponderacion)}%`));
+      h("div", { class: "small fw-normal th-weight" }, isExtraCreditComponent(comp) ? "Sobre el final" : `${Fmt.num(comp.ponderacion)}%`));
 
     // Chips de triaje «Necesitan atención» (filtran en el cliente, sin pedir nada).
     const counts = {
@@ -2972,8 +3317,8 @@ const Admin = {
     const viewButtons = h("div", { class: "apk-att-view-control" },
       h("span", { class: "small fw-semibold text-body-secondary", text: "Vista del reporte" }),
       h("div", { class: "btn-group apk-view-buttons", role: "group", "aria-label": "Vista de asistencia y calificaciones" },
-        viewButton("all", "1-circle", "Todo", "Mostrar asistencia y calificaciones"),
-        viewButton("grades", "2-circle", "Ponderaciones", "Mostrar solo los campos de calificación")));
+        viewButton("all", "table", "Todo", "Mostrar asistencia y calificaciones"),
+        viewButton("grades", "percent", "Ponderaciones", "Mostrar solo los campos de calificación")));
     const addStudentButton = h("button", {
       class: "btn btn-sm btn-outline-primary apk-mobile-icon-button", type: "button", title: "Agregar un alumno al grupo",
       "aria-label": "Agregar un alumno al grupo",
@@ -2981,26 +3326,27 @@ const Admin = {
     }, icon("person-plus", "me-1"), h("span", { class: "apk-button-label", text: "Nuevo alumno" }));
     Admin.toolbar(content).replaceChildren(h("div", { class: "apk-att-toolbar" },
       h("div", { class: "apk-att-control-row" },
-        Admin.searchBox("Buscar cuenta o nombre…", draw, Admin._attQuery || ""),
+        Admin.searchBox("Buscar nombre o cuenta…", draw, Admin._attQuery || ""),
         viewButtons),
+      h("div", { class: "apk-row-count" }, rowCount),
       h("div", { class: "apk-action-grid" }, captureButton, exportButton, addStudentButton),
       saveBtn ? h("div", { class: "apk-capture-save" }, saveBtn) : null,
       h("div", { class: "apk-triage-row" },
         h("span", { class: "apk-triage-label fw-semibold text-body-secondary", text: "Necesitan atención:" }), ...chips)));
 
     tableHead.replaceChildren(view === "grades"
-      ? h("tr", {}, th("Alumno", "text-start apk-matrix-student-head"),
+      ? h("tr", {}, sortTh("nombre", "Alumno", "text-start apk-matrix-student-head"),
         orderedComponents.map(componentTh),
-        th("Calificación", "cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", "cap-entera", "NP si es menor a 4.9; redondeo a entero según la configuración"))
-      : h("tr", {}, th("Alumno", "text-start apk-matrix-student-head"),
-        th("⚠", "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas"),
-        th("F"), th("J"), th("%", "", "Porcentaje de asistencia"),
+        sortTh("final", "Calificación", "cap-final", "Promedio actual de los componentes evaluados", -1),
+        sortTh("siae", "SIAE", "cap-entera", siaeTitle, -1))
+      : h("tr", {}, sortTh("nombre", "Alumno", "text-start apk-matrix-student-head"),
+        sortTh("riesgo", icon("exclamation-triangle"), "risk-col", "Riesgo: promedio menor a 6, más de 4 faltas o 3 faltas seguidas", -1),
+        sortTh("faltas", "F", "", "Faltas", -1), sortTh("justificantes", "J", "", "Justificantes", -1), sortTh("asistencia", "%", "", "Porcentaje de asistencia"),
         dateCols.map(x => th(x.d.label)),
         otherCols.map(x => linkTh(x.o.label)),
         standaloneComponents.map(componentTh),
-        th("Calificación", true, "cap-final", "Promedio actual de los componentes evaluados"),
-        th("SIAE", true, "cap-entera", "NP si es menor a 4.9; redondeo a entero según la configuración")));
+        sortTh("final", "Calificación", "cap-final", "Promedio actual de los componentes evaluados", -1),
+        sortTh("siae", "SIAE", "cap-entera", siaeTitle, -1)));
     draw();
     content.replaceChildren(
       h("div", { class: `table-wrap apk-att-table-wrap ${Admin.captureMode ? "apk-mobile-capture-active" : ""}` }, table),
@@ -3452,8 +3798,12 @@ const Admin = {
       paintRow(item, s.cuenta);
       return item;
     };
-    const draw = (q = "") => {
-      const shown = g.students.filter(s => !q || s.cuenta.includes(q) || Fmt.normalize(s.nombre).includes(q));
+    let query = "";
+    const rowCount = Rows.counter();
+    const draw = (q = query) => {
+      query = q;
+      const shown = Rows.sort(g.students.filter(s => Rows.match(q, s.nombre, s.cuenta)), Admin.sorts.roll, { nombre: s => s.nombre, cuenta: s => s.cuenta });
+      Rows.count(rowCount, shown.length, g.students.length, "alumnos");
       if (mobile) { list.replaceChildren(...shown.map(mobileItem)); return; }
       tbody.replaceChildren(...shown
         .map(s => {
@@ -3504,7 +3854,7 @@ const Admin = {
       dateInput.style.width = "100%";
       Admin.toolbar(content).replaceChildren(h("div", { class: "vstack gap-2" },
         h("div", { class: "d-flex gap-2" }, h("div", { class: "flex-grow-1" }, dateInput), allPresent),
-        Admin.searchBox("Buscar alumno…", draw)));
+        h("div", { class: "d-flex align-items-center gap-2" }, Admin.searchBox("Buscar nombre o cuenta…", draw), rowCount)));
       content.replaceChildren(...kids(
         di === -1 ? h("div", { class: "alert alert-info py-2 small" }, icon("info-circle", "me-1"), `Se creará la columna del ${Fmt.date(date + "T12:00:00")} al guardar.`) : null,
         list,
@@ -3512,14 +3862,14 @@ const Admin = {
       return;
     }
 
-    Admin.toolbar(content).replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-2" },
-      dateInput, Admin.searchBox("Buscar…", draw), allPresent, counter,
+    Admin.toolbar(content).replaceChildren(h("div", { class: "w-100 d-flex flex-wrap align-items-center gap-2" },
+      dateInput, Admin.searchBox("Buscar nombre o cuenta…", draw), rowCount, allPresent, counter,
       h("div", { class: "ms-auto" }, saveBtn)));
 
     content.replaceChildren(...kids(
       di === -1 ? h("div", { class: "alert alert-info py-2 small" }, icon("info-circle", "me-1"), `Aún no hay columna del ${Fmt.date(date + "T12:00:00")} en ${g.group.sheet}; se creará al guardar.`) : null,
       h("div", { class: "table-wrap" }, h("table", { class: "table table-bordered table-hover table-cch roll-table" },
-        h("thead", {}, h("tr", {}, h("th", { class: "sticky-col", text: "Cuenta" }), h("th", { class: "text-start sticky-col sticky-name", text: "Nombre" }), h("th", { text: OPTIONS.map(o => o.k).join(" · ") }))),
+        h("thead", {}, h("tr", {}, Rows.head(Admin.sorts.roll, "cuenta", "Cuenta", () => draw(), { cls: "sticky-col" }), Rows.head(Admin.sorts.roll, "nombre", "Nombre", () => draw(), { cls: "text-start sticky-col sticky-name" }), h("th", { text: OPTIONS.map(o => o.k).join(" · ") }))),
         tbody)),
       h("p", { class: "small text-body-secondary mt-2 mb-0", text: "Se guarda en la hoja Reporte_ y en Attendance Log. Toca otra vez para desmarcar." })
     ));
@@ -4026,7 +4376,22 @@ const Admin = {
       onclick: () => { Admin.projectGradeFilter = v; Admin.renderTab(); }
     }, `${label} (${count})`);
     const mobile = apkLayout || Mobile.is();
+    // En el APK las tarjetas también se filtran; el paso a paso del celular web no
+    const searchable = apkLayout || !mobile || view === "tabla";
+    const rowCount = Rows.counter();
+    const filterTeams = (q = Admin._projQuery || "") => {
+      Admin._projQuery = q;
+      const items = content.querySelectorAll("[data-team-search]");
+      let shown = 0;
+      items.forEach(el => {
+        const ok = Rows.match(q, el.dataset.teamSearch);
+        el.classList.toggle("d-none", !ok);
+        if (ok) shown++;
+      });
+      Rows.count(rowCount, searchable ? shown : items.length, items.length, "equipos");
+    };
     Admin.toolbar(content).replaceChildren(h("div", { class: "d-flex flex-wrap align-items-center gap-2 w-100" },
+      searchable ? Admin.searchBox("Buscar equipo o integrante…", filterTeams, Admin._projQuery || "") : null, rowCount,
       h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => Admin.editProject(null) }, icon("plus-lg", "me-1"), "Nuevo proyecto"),
       g.projects.length ? h("div", { class: "btn-group", role: "group", "aria-label": "Filtrar equipos por calificación" },
         gradeFilterBtn("todos", "Todos", teamCounts.pending + teamCounts.graded),
@@ -4057,6 +4422,8 @@ const Admin = {
 
     const names = {};
     g.students.forEach(s => { names[s.cuenta] = s.nombre; });
+    // Tarjetas en el orden elegido (por nombre de inicio); cada una conserva su número de entrega o registro
+    const sortedCards = (p, displayed) => Admin.sortedTeams(displayed).map(t => ({ team: p.teams.find(x => x.id === t.id) || t, order: t.projectOrder }));
 
     content.replaceChildren(h("div", { class: "vstack gap-3" }, visibleProjects.map(({ project: p, teams }) => {
       const comp = projectComps.find(c => c.id === p.componentId);
@@ -4071,54 +4438,82 @@ const Admin = {
           h("span", { class: `badge ${p.abierto ? "text-bg-success" : "text-bg-secondary"}` }, icon(p.abierto ? "unlock" : "lock"), p.abierto ? " Registro abierto" : " Registro cerrado"),
           comp ? h("span", { class: "badge text-bg-light border apk-project-component", text: `→ ${comp.nombre}` }) : h("span", { class: "badge text-bg-warning apk-project-component", text: "Sin componente ligado" }),
           h("div", { class: "ms-auto d-flex gap-1 apk-project-actions" },
-            h("button", { class: "btn btn-sm btn-outline-primary", type: "button", onclick: () => Admin.editTeam(p, null) }, icon("person-plus"), h("span", { class: "d-none d-md-inline ms-1", text: "Equipo" })),
-            h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", title: "Editar proyecto", onclick: () => Admin.editProject(p) }, icon("pencil")),
+            h("button", { class: "btn btn-sm btn-outline-primary", type: "button", title: "Agregar equipo", onclick: () => Admin.editTeam(p, null) }, icon("person-plus"), h("span", { class: "d-none d-md-inline ms-1", text: "Equipo" })),
+            h("button", { class: "btn btn-sm btn-outline-secondary", type: "button", title: "Editar proyecto", onclick: () => Admin.editProject(p) }, icon("pencil"), h("span", { class: "d-none d-md-inline ms-1", text: "Editar" })),
             h("button", {
-              class: "btn btn-sm btn-outline-danger", type: "button", title: "Eliminar proyecto",
+              class: "btn btn-sm btn-outline-danger btn-apart", type: "button", title: "Eliminar proyecto",
               onclick: async () => {
                 if (!(await UI.confirm(`¿Eliminar «${p.nombre}» con sus ${p.teams.length} equipo(s) y evaluaciones?`, { okText: "Eliminar", danger: true }))) return;
                 try { UI.toast("success", (await Api.call("deleteProject", { projectId: p.id }, "admin")).message); Admin.loadGroup(); }
                 catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
               }
-            }, icon("trash")))),
+            }, icon("trash"), h("span", { class: "d-none d-md-inline ms-1", text: "Eliminar" })))),
         h("div", { class: "card-body" },
           h("section", { class: "project-rubric-section mb-3", "aria-label": "Criterios de evaluación" },
             h("h3", { class: "small fw-semibold text-body-secondary mb-2", text: "Criterios de evaluación" }),
             h("div", { class: "project-rubrics" }, p.rubros.map(r => h("span", { class: "chip project-rubric", text: r })))),
           teams.length
             ? (apkLayout
-              ? h("div", { class: "apk-project-team-grid" }, teams.map(({ team, order }) => h("div", { class: "apk-project-team" }, Admin.teamCard(p, team, null, order))))
-              : mobile ? Admin.teamStepper(displayedProject) : view === "tabla" ? Admin.teamsTable(displayedProject) : h("div", { class: "row g-3" }, teams.map(({ team, order }) => h("div", { class: "col-12 col-md-6 col-xl-4" }, Admin.teamCard(p, team, null, order)))))
+              ? h("div", { class: "apk-project-team-grid" }, sortedCards(p, displayedProject).map(({ team, order }) => h("div", { class: "apk-project-team", dataset: { teamSearch: Admin.teamSearchText(team) } }, Admin.teamCard(p, team, null, order))))
+              : mobile ? Admin.teamStepper(displayedProject) : view === "tabla" ? Admin.teamsTable(displayedProject) : h("div", { class: "row g-3" }, sortedCards(p, displayedProject).map(({ team, order }) => h("div", { class: "col-12 col-md-6 col-xl-4", dataset: { teamSearch: Admin.teamSearchText(team) } }, Admin.teamCard(p, team, null, order)))))
             : h("p", { class: "text-body-secondary small", text: "Sin equipos registrados." }),
           without.length ? h("details", { class: "mt-3" },
             h("summary", { class: "small text-body-secondary", text: `${without.length} alumno(s) sin equipo` }),
-            h("div", { class: "mt-2" }, without.map(s => h("span", { class: "chip", title: s.nombre, text: `${s.cuenta} ${s.nombre ? "· " + s.nombre.split(" ").slice(0, 2).join(" ") : ""}` })))) : null
+            h("div", { class: "mt-2" }, Rows.sort(without, { key: "nombre", dir: 1 }, { nombre: s => s.nombre }).map(s => h("span", { class: "chip", title: s.nombre, text: `${s.cuenta} ${s.nombre ? "· " + s.nombre.split(" ").slice(0, 2).join(" ") : ""}` })))) : null
         ));
     })));
+    filterTeams();
+  },
+
+  teamSearchText(t) { return [t.nombre].concat(t.members.flatMap(m => [m.nombre, m.cuenta])).filter(Boolean).join(" "); },
+  /** Equipos en el orden elegido; el número (#) sigue siendo el de su entrega o registro. */
+  sortedTeams(project) {
+    const stars = t => project.rubros.reduce((sum, r) => sum + (Number(t.stars[r]) || 0), 0);
+    return Rows.sort(project.teams, Admin.sorts.teams, {
+      nombre: t => t.nombre, numero: t => project.teams.indexOf(t), entrega: t => t.evidence && t.evidence.enviado,
+      estrellas: stars, calificacion: t => t.calificacion
+    });
+  },
+  teamGradeBadge(grade) {
+    if (grade === null || grade === undefined) return h("span", { class: "badge text-bg-light border", text: "—" });
+    const progress = Math.min(1, Math.max(0, (grade - 5) / 5));
+    const red = [248, 215, 218], green = [209, 231, 221];
+    const backgroundColor = `rgb(${red.map((value, i) => Math.round(value + (green[i] - value) * progress)).join(", ")})`;
+    return h("span", { class: "badge team-grade", style: { backgroundColor, color: "#334155" }, text: Fmt.grade(grade) });
   },
 
   /** Vista en tabla: una fila por equipo; «Editar» abre la tarjeta en un modal. */
   teamsTable(project) {
     const max = 5 * project.rubros.length;
+    const tbody = h("tbody");
+    const pending = id => ApiQueue.jobs.some(job => job.action === "saveTeamEval" && job.params.teamId === id);
+    const draw = () => tbody.replaceChildren(...Admin.sortedTeams(project).map(t => {
+      const total = project.rubros.reduce((sum, r) => sum + (Number(t.stars[r]) || 0), 0);
+      const text = Admin.teamSearchText(t);
+      return h("tr", {
+        class: `${pending(t.id) ? "table-warning" : ""} ${Rows.match(Admin._projQuery || "", text) ? "" : "d-none"}`.trim(),
+        dataset: { teamId: t.id, teamSearch: text }
+      },
+        h("td", { class: "text-body-secondary", text: String(t.projectOrder || project.teams.indexOf(t) + 1) }),
+        h("td", { class: "text-start" }, h("button", {
+          class: "btn btn-link p-0 fw-semibold text-start text-decoration-none team-name-link", type: "button",
+          onclick: () => Admin.teamModal(project, t), text: t.nombre
+        })),
+        h("td", { class: "text-start small", style: { whiteSpace: "normal", minWidth: "180px", maxWidth: "260px" }, text: t.members.map(m => (m.nombre || m.cuenta).split(" ").slice(0, 2).join(" ")).join(", ") }),
+        h("td", { class: "text-start small", text: t.evidence ? Fmt.dateTime(t.evidence.enviado) : "Pendiente" }),
+        h("td", { class: "small text-body-secondary", dataset: { col: "stars" }, text: `${total}/${max}` }),
+        h("td", { dataset: { col: "grade" } }, Admin.teamGradeBadge(t.calificacion)),
+        h("td", { class: "text-start small text-truncate", style: { maxWidth: "220px" }, dataset: { col: "notes" }, title: t.observaciones, text: t.observaciones || "" }),
+        h("td", {}, h("button", { class: "btn btn-sm btn-outline-primary", type: "button", title: `Calificar ${t.nombre}`, onclick: () => Admin.teamModal(project, t) }, icon("star", "me-1"), "Calificar")));
+    }));
+    draw();
+    const head = (key, label, cls, title, first) => Rows.head(Admin.sorts.teams, key, label, draw, { cls, title, first });
     return h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch project-team-table mb-0" },
       h("thead", {}, h("tr", {},
-        h("th", { text: "#" }), h("th", { class: "text-start", text: "Equipo" }), h("th", { class: "text-start", text: "Integrantes" }),
-        h("th", { class: "text-start", text: "Entrega" }),
-        project.rubros.map(r => h("th", { title: r, text: r.length > 14 ? r.slice(0, 13) + "…" : r })),
-        h("th", { text: "★" }), h("th", { text: "Calif." }), h("th", { class: "text-start", text: "Observaciones" }), h("th", { text: "" }))),
-      h("tbody", {}, project.teams.map((t, i) => {
-        const total = project.rubros.reduce((sum, r) => sum + (Number(t.stars[r]) || 0), 0);
-        return h("tr", {},
-          h("td", { class: "text-body-secondary", text: String(t.projectOrder || i + 1) }),
-          h("td", { class: "text-start fw-semibold", text: t.nombre }),
-          h("td", { class: "text-start small", style: { whiteSpace: "normal", minWidth: "180px", maxWidth: "260px" }, text: t.members.map(m => (m.nombre || m.cuenta).split(" ").slice(0, 2).join(" ")).join(", ") }),
-          h("td", { class: "small", text: t.evidence ? Fmt.dateTime(t.evidence.enviado) : "Pendiente" }),
-          project.rubros.map(r => h("td", { text: t.stars[r] ? "★".repeat(t.stars[r]) : "—", class: "stars-text" })),
-          h("td", { class: "small text-body-secondary", text: `${total}/${max}` }),
-          h("td", {}, t.calificacion === null ? h("span", { class: "badge text-bg-light border", text: "—" }) : h("span", { class: `badge ${t.calificacion < CONFIG.RISK_THRESHOLD ? "text-bg-danger" : "text-bg-success"}`, text: Fmt.grade(t.calificacion) })),
-          h("td", { class: "text-start small text-truncate", style: { maxWidth: "220px" }, title: t.observaciones, text: t.observaciones || "" }),
-          h("td", {}, h("button", { class: "btn btn-sm btn-outline-primary", type: "button", title: "Editar", onclick: () => Admin.teamModal(project, t) }, icon("pencil-square"), h("span", { class: "visually-hidden", text: "Editar" }))));
-      }))));
+        head("numero", "#", "", "Orden de entrega o registro"), head("nombre", "Equipo", "text-start"), h("th", { class: "text-start", text: "Integrantes" }),
+        head("entrega", "Entrega", "text-start"), head("estrellas", icon("star-fill"), "", "Estrellas", -1), head("calificacion", "Calif.", "", "Calificación", -1),
+        h("th", { class: "text-start", text: "Observaciones" }), h("th", {}, h("span", { class: "visually-hidden", text: "Acciones" })))),
+      tbody));
   },
 
   /** Celular: un equipo a la vez; ‹ › o deslizar para pasar al siguiente. Al calificar avanza solo. */
@@ -4166,17 +4561,13 @@ const Admin = {
       if (row.cells[4 + index]) row.cells[4 + index].textContent = team.stars[rubric] ? "★".repeat(team.stars[rubric]) : "—";
     });
     const total = project.rubros.reduce((sum, rubric) => sum + (Number(team.stars[rubric]) || 0), 0);
-    const totalCell = row.cells[4 + project.rubros.length];
-    if (totalCell) totalCell.textContent = `${total}/${5 * project.rubros.length}`;
-    const gradeCell = row.cells[5 + project.rubros.length];
-    if (gradeCell) gradeCell.replaceChildren(h("span", {
-      class: `badge ${team.calificacion < CONFIG.RISK_THRESHOLD ? "text-bg-danger" : "text-bg-success"}`,
-      text: Fmt.grade(team.calificacion)
-    }));
-    const observationCell = row.cells[6 + project.rubros.length];
-    if (observationCell) {
-      observationCell.textContent = team.observaciones || "";
-      observationCell.title = team.observaciones || "";
+    if (row) {
+      const cell = name => row.querySelector(`[data-col="${name}"]`);
+      cell("stars").textContent = `${total}/${5 * project.rubros.length}`;
+      cell("grade").replaceChildren(Admin.teamGradeBadge(team.calificacion));
+      cell("notes").textContent = cell("notes").title = team.observaciones || "";
+      row.dataset.pending = "true";
+      row.classList.add("table-warning");
     }
     row.dataset.pending = "true";
     row.classList.add("table-warning");
@@ -4620,7 +5011,21 @@ const Admin = {
       disabled: true,
       onclick: () => Admin.taskLibrary(tasks)
     }, icon("archive", "me-1"), "Biblioteca");
-    Admin.toolbar(content).replaceChildren(newTask, library);
+    const rowCount = Rows.counter();
+    const filterTasks = (q = Admin._taskQuery || "") => {
+      Admin._taskQuery = q;
+      const items = Array.from(content.querySelectorAll("[data-task-search]"));
+      items.forEach(el => el.classList.toggle("d-none", !Rows.match(q, el.dataset.taskSearch)));
+      // Al buscar se abren los grupos con resultados y se ocultan los demás
+      content.querySelectorAll(".task-accordion .accordion-item").forEach(group => {
+        const any = !!group.querySelector("[data-task-search]:not(.d-none)");
+        group.classList.toggle("d-none", !any);
+        if (q && any) { group.querySelector(".accordion-collapse").classList.add("show"); group.querySelector(".accordion-button").classList.remove("collapsed"); }
+      });
+      Rows.count(rowCount, items.filter(el => !el.classList.contains("d-none")).length, items.length, "tareas");
+    };
+    Admin.toolbar(content).replaceChildren(h("div", { class: "w-100 d-flex flex-wrap align-items-center gap-2" },
+      Admin.searchBox("Buscar tarea o grupo…", filterTasks, Admin._taskQuery || ""), rowCount, newTask, library));
 
     UI.loading(content, "Cargando tareas…");
     try {
@@ -4657,6 +5062,7 @@ const Admin = {
         const titles = h("div", { class: "list-group list-group-flush" }, groupTasks.map(task => h("button", {
             class: "list-group-item list-group-item-action text-start",
             type: "button",
+            dataset: { taskSearch: `${task.titulo} ${g.label}` },
             onclick: () => Admin.viewTask(task)
           },
             h("span", { class: "d-flex flex-wrap justify-content-between align-items-center gap-2" },
@@ -4689,6 +5095,7 @@ const Admin = {
       content.replaceChildren(
         h("p", { class: "small text-body-secondary mb-2", text: "Solo se muestran grupos con tareas. En Biblioteca puedes consultar el historial de grupos eliminados y reutilizar tareas como copias independientes." }),
         accordion);
+      filterTasks();
     } catch (error) {
       if (error.code !== "AUTH" && request === Admin.taskLoadToken) content.replaceChildren(UI.empty("wifi-off", error.message));
     }
@@ -4726,8 +5133,10 @@ const Admin = {
       dataset: { v }
     }, icon(iconName, "me-1"), label);
     const viewBtns = ES_APK ? null : h("div", { class: "btn-group ms-auto", role: "group", "aria-label": "Vista" }, viewBtn("tarjetas", "grid-3x2-gap", "Tarjetas"), viewBtn("tabla", "table", "Tabla"));
-    Admin.toolbar(content).replaceChildren(h("div", { class: "apk-evidence-toolbar d-flex flex-wrap align-items-center gap-3" }, estado,
+    Admin.toolbar(content).replaceChildren(h("div", { class: "apk-evidence-toolbar w-100 d-flex flex-wrap align-items-center gap-3" }, estado,
       h("div", { class: "form-check mb-0" }, onlyGroup, h("label", { class: "form-check-label small", for: "ev-only-group", text: "Solo el grupo seleccionado" })),
+      Admin.searchBox("Buscar alumno o actividad…", q => { Admin._evQuery = q; if (Admin.evidence) Admin.drawEvidence(content); }, Admin._evQuery || ""),
+      Admin._evCount = Rows.counter(),
       viewBtns));
     await load();
   },
@@ -4750,8 +5159,8 @@ const Admin = {
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     };
     const apply = h("button", { class: "btn btn-sm btn-success", type: "button" }, icon("check2", "me-1"), "Aplicar");
-    const reject = h("button", { class: "btn btn-sm btn-outline-danger", type: "button" }, "Rechazar");
-    const pending = h("button", { class: "btn btn-sm btn-outline-secondary", type: "button" }, "Pendiente");
+    const reject = h("button", { class: "btn btn-sm btn-outline-danger", type: "button" }, icon("x-lg", "me-1"), "Rechazar");
+    const pending = h("button", { class: "btn btn-sm btn-outline-secondary", type: "button" }, icon("hourglass-split", "me-1"), "Pendiente");
     apply.addEventListener("click", act("Aplicada", apply));
     reject.addEventListener("click", act("Rechazada", reject));
     pending.addEventListener("click", act("Pendiente", pending));
@@ -4779,15 +5188,22 @@ const Admin = {
   },
 
   drawEvidence(content) {
-    const { items } = Admin.evidence;
+    const all = Admin.evidence.items;
+    const redraw = () => Admin.drawEvidence(content);
+    const items = Rows.sort(all.filter(ev => Rows.match(Admin._evQuery || "", ev.nombre, ev.cuenta, ev.titulo, ev.grupo, ev.tipo)), Admin.sorts.evidence, {
+      nombre: ev => ev.nombre, grupo: ev => ev.grupo, tipo: ev => ev.tipo, titulo: ev => ev.titulo, enviado: ev => ev.enviado, estado: ev => ev.estado, puntos: ev => ev.puntos
+    });
+    if (Admin._evCount) Rows.count(Admin._evCount, items.length, all.length, "actividades");
+    if (all.length && !items.length) { content.replaceChildren(UI.empty("search", "Ninguna actividad coincide con la búsqueda.")); return; }
     if (!items.length) { content.replaceChildren(UI.empty("inbox", "No hay actividades extracurriculares con ese filtro.")); return; }
     const badge = { Pendiente: "text-bg-warning", Aplicada: "text-bg-success", Rechazada: "text-bg-danger" };
-    const who = ev => h("a", { href: "#", class: "link-body-emphasis", onclick: e => { e.preventDefault(); Admin.openProfile(ev.cuenta); } }, `${ev.cuenta} · ${ev.nombre}`);
+    const who = ev => h("a", { href: "#", class: "link-body-emphasis", ...Admin.profileHover(ev.cuenta), onclick: e => { e.preventDefault(); Admin.openProfile(ev.cuenta); } }, `${ev.cuenta} · ${ev.nombre}`);
     const fileBtn = ev => ev.url ? h("a", { class: "btn btn-sm btn-outline-primary", href: ev.url, target: "_blank", rel: "noopener noreferrer", title: ev.archivo || "Abrir" }, icon("box-arrow-up-right")) : null;
 
     if (!ES_APK && Prefs.get("evView") === "tabla") {
       content.replaceChildren(h("div", { class: "table-wrap auto-h" }, h("table", { class: "table table-sm table-hover table-cch mb-0" },
-        h("thead", {}, h("tr", {}, ["Alumno", "Grupo", "Tipo", "Actividad", "Enviada", "Estado", "Puntos", ""].map((t, i) => h("th", { class: i < 4 ? "text-start" : "", text: t })))),
+        h("thead", {}, h("tr", {}, [["nombre", "Alumno"], ["grupo", "Grupo"], ["tipo", "Tipo"], ["titulo", "Actividad"], ["enviado", "Enviada"], ["estado", "Estado"], ["puntos", "Puntos"]]
+          .map(([key, label], i) => Rows.head(Admin.sorts.evidence, key, label, redraw, { cls: i < 4 ? "text-start" : "" })), h("th", {}, h("span", { class: "visually-hidden", text: "Acciones" })))),
         h("tbody", {}, items.map(ev => h("tr", {},
           h("td", { class: "text-start small" }, who(ev)),
           h("td", { class: "text-start small", text: ev.grupo }),
@@ -4810,7 +5226,7 @@ const Admin = {
                     Admin.evidenceReview(ev, () => m && m.close()))
                 });
               }
-            }, icon("pencil-square")))))))));
+            }, icon("clipboard-check", "me-1"), "Revisar"))))))));
       return;
     }
 
@@ -4839,7 +5255,7 @@ const Admin = {
       try {
         const r = await Api.call("searchStudents", { q }, "admin");
         results.replaceChildren(...(r.results.length ? r.results.map(s => h("button", {
-          type: "button", class: "list-group-item list-group-item-action", onclick: () => Admin.openProfile(s.cuenta)
+          type: "button", class: "list-group-item list-group-item-action", ...Admin.profileHover(s.cuenta), onclick: () => Admin.openProfile(s.cuenta)
         },
           h("div", { class: "d-flex justify-content-between gap-2" },
             h("span", {}, h("span", { class: "mono me-2", text: s.cuenta }), s.nombre),
@@ -4858,18 +5274,86 @@ const Admin = {
     input.focus();
   },
 
+  /* ---- Ficha rápida: se adelanta la misma lectura y se muestra lo que ya está en memoria ---- */
+  PROFILE_HOVER_MS: 150,        // pausa del cursor sobre el nombre antes de adelantar la ficha
+  PROFILE_FRESH_MS: 30000,      // una ficha recién traída no se vuelve a pedir
+  PROFILE_MAX_PREFETCH: 2,      // fichas adelantadas a la vez
+  // Orden elegido en cada tabla; siempre se empieza por nombre
+  sorts: { att: { key: "nombre", dir: 1 }, roll: { key: "nombre", dir: 1 }, teams: { key: "nombre", dir: 1 }, evidence: { key: "nombre", dir: 1 } },
+  _profiles: new Map(),         // cuenta → { epoch, t, promise, done }
+
+  /** Pide la ficha una sola vez; si hubo una escritura después de pedirla, la vuelve a pedir. */
+  fetchProfile(cuenta) {
+    const last = Admin._profiles.get(cuenta);
+    if (last && last.epoch === Cache.epoch && (!last.done || Date.now() - last.t < Admin.PROFILE_FRESH_MS)) return last.promise;
+    const entry = { epoch: Cache.epoch, t: Date.now(), done: false };
+    const previous = last && !last.done ? last.promise.catch(() => {}) : Promise.resolve();
+    entry.promise = previous.then(() => Api.call("studentProfile", { cuenta }, "admin")).then(p => {
+      entry.done = true;
+      entry.t = Date.now();
+      if (entry.epoch === Cache.epoch) Cache.set("p:" + cuenta, p, Cache.TTL_PROFILE_MS);
+      return p;
+    });
+    Admin._profiles.set(cuenta, entry);
+    const drop = () => { if (Admin._profiles.get(cuenta) === entry) Admin._profiles.delete(cuenta); };
+    // Los datos quedan solo en Cache (respeta la preferencia y se borra con Salir)
+    entry.promise.then(() => { if (Cache.on()) setTimeout(drop, Admin.PROFILE_FRESH_MS); else drop(); }, drop);
+    return entry.promise;
+  },
+
+  /** Adelanta la ficha cuando el cursor (o el teclado) se detiene en el nombre. */
+  profileHover(cuenta) {
+    let timer = null;
+    const cancel = () => clearTimeout(timer);
+    const start = () => {
+      cancel();
+      timer = setTimeout(() => {
+        if (!Cache.on() || !Session.get("admin") || Cache.get("p:" + cuenta)) return;
+        if (Array.from(Admin._profiles.values()).filter(x => !x.done).length >= Admin.PROFILE_MAX_PREFETCH) return;
+        Admin.fetchProfile(cuenta).catch(() => { /* al abrir la ficha se reintenta y se avisa */ });
+      }, Admin.PROFILE_HOVER_MS);
+    };
+    return { onpointerenter: start, onpointerleave: cancel, onfocus: start, onblur: cancel };
+  },
+
+  /** Ficha inicial con lo que la tabla del grupo ya tiene; null si el alumno no está en ese grupo. */
+  profilePreview(cuenta) {
+    const g = Admin.group;
+    const s = g && g.students.find(x => x.cuenta === cuenta);
+    if (!s) return null;
+    return {
+      partial: true, cuenta, nombres: [s.nombre].filter(Boolean), correos: [], enrollments: [], comments: [], evidences: [], history: [],
+      statuses: g.statuses,
+      groups: [{
+        idCurso: g.group.id, label: g.group.label, ciclo: g.group.ciclo, status: s.status,
+        attendance: s.counts && g.attendance
+          ? { counts: s.counts, dates: g.attendance.dates.map((d, i) => ({ key: d.key, label: d.label, status: s.statuses[i] || "" })) }
+          : null,
+        components: g.components, items: s.items, final: s.final,
+        projects: (g.projects || []).map(p => ({
+          id: p.id, nombre: p.nombre, rubros: p.rubros,
+          team: p.teams.find(t => t.members.some(m => m.cuenta === cuenta)) || null
+        }))
+      }]
+    };
+  },
+
   async openProfile(cuenta) {
     const body = h("div");
     UI.loading(body);
     UI.modal({ title: [icon("person-vcard", "me-2"), "Ficha ", h("span", { class: "mono", text: cuenta })], body, size: "modal-xl" });
     // Ficha en caché (15 min): se muestra al instante y se actualiza en segundo plano.
     const cached = Cache.get("p:" + cuenta);
+    const preview = cached ? null : Admin.profilePreview(cuenta);
     if (cached) Admin.drawProfile(body, cached.d);
+    else if (preview) Admin.drawProfile(body, preview);
+    // La vista inicial es solo de lectura: se edita cuando llega la ficha completa
+    body.inert = !!preview;
     try {
-      const p = await Api.call("studentProfile", { cuenta }, "admin");
-      Cache.set("p:" + cuenta, p, Cache.TTL_PROFILE_MS);
+      const p = await Admin.fetchProfile(cuenta);
+      body.inert = false;
       if (!cached || JSON.stringify(cached.d) !== JSON.stringify(p)) Admin.drawProfile(body, p);
-    } catch (error) { if (error.code !== "AUTH" && !cached) body.replaceChildren(UI.empty("exclamation-octagon", error.message)); }
+    } catch (error) { body.inert = false; if (error.code !== "AUTH" && !cached) body.replaceChildren(UI.empty("exclamation-octagon", error.message)); }
   },
 
   /**
@@ -5083,7 +5567,7 @@ const Admin = {
         h("div", { class: "profile-avatar", "aria-hidden": "true", text: (p.nombres[0] || "?").trim().charAt(0) }),
         h("div", { class: "me-auto" },
           h("div", { class: "fs-5 fw-semibold lh-sm", text: p.nombres.join(" / ") || "(sin nombre)" }),
-          h("div", { class: "small text-body-secondary" }, h("span", { class: "mono", text: p.cuenta }), ` · ${p.correos.join(", ") || "sin correo"}`)),
+          h("div", { class: "small text-body-secondary" }, h("span", { class: "mono", text: p.cuenta }), ` · ${p.partial ? "cargando el resto…" : p.correos.join(", ") || "sin correo"}`)),
         p.enrollments.length
           ? h("div", { class: "profile-enrollments d-flex flex-wrap align-items-center gap-2" },
               p.enrollments.map((e, i) => h("span", {
@@ -5097,7 +5581,7 @@ const Admin = {
         p.nombres.length > 1 ? h("span", { class: "badge text-bg-warning", text: "nombres distintos" }) : null),
       groups.length ? cardsRow : h("div", { class: "alert alert-light border small", text: "No está en ningún grupo activo." }),
       detail,
-      h("div", { class: "row g-3 mt-1" },
+      p.partial ? h("div", { class: "loading" }, h("span", { class: "spinner-border spinner-border-sm me-2" }), "Cargando comentarios, actividades y otros grupos…") : h("div", { class: "row g-3 mt-1" },
         h("div", { class: "col-12" }, collapsible(`Comentarios (${p.comments.length})`, "chat-left-text", true,
           h("div", { class: "row g-2 align-items-end mb-3" },
             h("div", { class: "col-12 col-md-6" }, text),
@@ -5561,6 +6045,43 @@ const PaseLista = {
   group: null,
   groupId: "",
   markVersions: new Map(),
+  // Apartado abierto dentro del grupo (barra inferior)
+  SECTIONS: ["asistencia", "alumnos", "calificaciones", "justificantes"],
+  section: "asistencia",
+  query: "",            // búsqueda compartida por Alumnos y Calificaciones
+  openCuenta: "",       // alumno desplegado en Alumnos
+  gradeCuenta: "",      // alumno abierto en Calificaciones
+  justDate: "",         // fecha elegida en Justificantes
+  justFilter: "todos",  // todos | faltas | sin
+
+  initSections() {
+    const fromQuery = new URLSearchParams(location.search).get("seccion");
+    const saved = Prefs.get("rollSection");
+    this.section = this.SECTIONS.includes(fromQuery) ? fromQuery
+      : this.SECTIONS.includes(saved) ? saved : "asistencia";
+    document.querySelectorAll("#roll-sections .sec-nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => this.setSection(btn.dataset.section));
+    });
+  },
+
+  setSection(name) {
+    if (!this.SECTIONS.includes(name)) return;
+    this.section = name;
+    Prefs.set("rollSection", name);
+    this.gradeCuenta = "";
+    this.renderRoster();
+    window.scrollTo(0, 0);
+  },
+
+  paintNav() {
+    const nav = $("roll-sections");
+    nav.classList.toggle("d-none", !this.groupId);
+    nav.querySelectorAll(".sec-nav-btn").forEach(btn => {
+      const on = btn.dataset.section === this.section;
+      btn.classList.toggle("active", on);
+      if (on) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
+    });
+  },
 
   isRoute() {
     return new URLSearchParams(location.search).get("modo") === "pase-lista";
@@ -5586,6 +6107,7 @@ const PaseLista = {
     $("roll-courses-panel").classList.remove("d-none");
     $("roll-group-panel").classList.add("d-none");
     App.show("view-rollcall");
+    this.paintNav();
     this.renderCourses();
   },
 
@@ -5703,6 +6225,13 @@ const PaseLista = {
 
   async openGroup(id) {
     this.groupId = id;
+    this.query = "";
+    this.openCuenta = "";
+    this.gradeCuenta = "";
+    this.justDate = this.today();
+    this.paintNav();
+    $("roll-tools").replaceChildren();
+    $("roll-section-hint").textContent = "";
     $("roll-courses-panel").classList.add("d-none");
     $("roll-group-panel").classList.remove("d-none");
     $("roll-course-title").textContent = "";
@@ -5783,6 +6312,23 @@ const PaseLista = {
     const group = this.group;
     if (!group || !group.group) return;
     $("roll-course-title").textContent = group.group.label || group.group.name || "Curso";
+    this.paintNav();
+    const hints = {
+      asistencia: "Pase de lista de hoy. Toca ✓, ✕ o J; una marca ya guardada no se cambia aquí.",
+      alumnos: "Datos de cada alumno. Toca un nombre para ver su resumen.",
+      calificaciones: "Calificaciones por alumno, en vertical. Usa ‹ y › para pasar al siguiente.",
+      justificantes: "Elige una fecha y cambia la marca de cada alumno."
+    };
+    $("roll-section-hint").textContent = hints[this.section] || "";
+    $("roll-tools").replaceChildren();
+    if (this.section === "alumnos") return this.renderStudents();
+    if (this.section === "calificaciones") return this.renderGrades();
+    if (this.section === "justificantes") return this.renderJustify();
+    return this.renderAttendance();
+  },
+
+  renderAttendance() {
+    const group = this.group;
     if (!group.group.sheet) {
       $("roll-roster").replaceChildren(UI.empty("calendar-x", "Este curso no tiene una hoja de asistencia configurada."));
       return;
@@ -5792,7 +6338,8 @@ const PaseLista = {
       return;
     }
     const date = this.today();
-    $("roll-roster").replaceChildren(...group.students.map(student => {
+    const ordered = group.students.slice().sort((a, b) => Rows.collator.compare(a.nombre || "", b.nombre || ""));
+    $("roll-roster").replaceChildren(...ordered.map(student => {
       const account = String(student.cuenta || "");
       const absences = Number(student.counts && student.counts.falta) || 0;
       const current = this.studentStatus(student, group, date);
@@ -5820,6 +6367,289 @@ const PaseLista = {
           button("Falta", "✕", "Falta", "danger"),
           button("Justificante", "J", "Justificante", "info")));
     }));
+  },
+
+  /* ---------- Utilidades de los apartados ---------- */
+  useRetardo() {
+    return !!((this.boot && this.boot.useRetardo) || (this.group && this.group.useRetardo));
+  },
+
+  /** Marca guardada de un alumno en una fecha, con Retardo cuando el servidor lo usa. */
+  statusAt(student, date) {
+    const index = this.statusIndex(this.group, date);
+    const value = Fmt.normalize(index < 0 ? "" : ((student.statuses || [])[index] || ""));
+    if (value === "retardo") return this.useRetardo() ? "Retardo" : "Asistencia";
+    return value === "asistencia" ? "Asistencia" : value === "falta" ? "Falta"
+      : value.startsWith("justific") ? "Justificante" : value === "n/d" ? "N/D" : "";
+  },
+
+  /** Alumnos ordenados por nombre y filtrados por la búsqueda. */
+  filteredStudents() {
+    const q = Fmt.normalize(this.query);
+    return (this.group.students || [])
+      .filter(s => !q || Fmt.normalize(s.nombre).includes(q) || String(s.cuenta || "").startsWith(q))
+      .sort((a, b) => Rows.collator.compare(a.nombre || "", b.nombre || ""));
+  },
+
+  searchBox(redraw) {
+    const input = h("input", {
+      class: "form-control roll-search", type: "search", placeholder: "Buscar por nombre o cuenta",
+      "aria-label": "Buscar alumno", value: this.query, enterkeyhint: "search", autocomplete: "off"
+    });
+    input.addEventListener("input", debounce(() => { this.query = input.value; redraw(); }, 150));
+    return h("div", { class: "roll-search-wrap" }, icon("search", "roll-search-icon"), input);
+  },
+
+  /** Renglón «etiqueta — valor» de los formularios verticales. */
+  field(label, value, cls = "") {
+    return h("div", { class: `vf-row ${cls}`.trim() },
+      h("dt", { class: "vf-label", text: label }),
+      h("dd", { class: "vf-value" }, ...[].concat(value === null || value === undefined || value === "" ? "—" : value)));
+  },
+
+  attendancePct(c) {
+    if (!c) return null;
+    const total = (c.asistencia || 0) + (c.falta || 0);
+    return total ? Math.round((c.asistencia || 0) / total * 100) : null;
+  },
+
+  /* ---------- Apartado: Alumnos (datos) ---------- */
+  renderStudents() {
+    const list = h("div", { class: "roll-roster" });
+    const draw = () => {
+      const shown = this.filteredStudents();
+      if (!shown.length) { list.replaceChildren(UI.empty("search", "Ningún alumno coincide con la búsqueda.")); return; }
+      list.replaceChildren(...shown.map(s => this.studentBlock(s)));
+    };
+    $("roll-tools").replaceChildren(this.searchBox(draw));
+    $("roll-roster").replaceChildren(list);
+    if (!(this.group.students || []).length) { list.replaceChildren(UI.empty("people", "Este curso no tiene alumnos.")); return; }
+    draw();
+  },
+
+  studentBlock(s) {
+    const cuenta = String(s.cuenta || "");
+    const open = this.openCuenta === cuenta;
+    const c = s.counts || {};
+    const faltas = Number(c.falta) || 0;
+    const head = h("button", {
+      class: "vf-head", type: "button", "aria-expanded": String(open),
+      onclick: () => { this.openCuenta = open ? "" : cuenta; this.renderStudents(); }
+    },
+    h("span", { class: "vf-head-copy" },
+      h("span", { class: "roll-student-name", text: s.nombre || cuenta }),
+      h("span", { class: "roll-student-details" },
+        h("span", { class: "roll-student-account", text: cuenta }),
+        h("span", { class: `roll-student-absences${faltas > 3 ? " roll-student-absences-alert" : ""}`, text: `${faltas} falta${faltas === 1 ? "" : "s"}` }),
+        s.status ? h("span", { class: "badge rounded-pill text-bg-light border", text: s.status }) : null)),
+    icon(open ? "chevron-up" : "chevron-down", "text-body-secondary"));
+    const card = h("article", { class: `vf-card${open ? " open" : ""}` }, head);
+    if (!open) return card;
+    const pct = this.attendancePct(c);
+    const otros = (s.links || []).map(l => `${l.label}${l.ciclo ? ` (${l.ciclo})` : ""}`).join(" · ");
+    card.append(h("dl", { class: "vf-list" },
+      this.field("Nombre", s.nombre || s.attendanceName),
+      this.field("Número de cuenta", h("span", { class: "mono", text: cuenta })),
+      s.status ? this.field("Estado en el grupo", s.status) : null,
+      this.field("Asistencias", String(c.asistencia || 0)),
+      this.field("Faltas", String(faltas), faltas > 3 ? "vf-alert" : ""),
+      this.field("Justificantes", String(c.justificante || 0)),
+      this.field("Porcentaje de asistencia", pct === null ? "—" : `${pct} %`),
+      this.field("Promedio actual", Fmt.grade(s.final)),
+      this.field("SIAE", s.entero === null || s.entero === undefined ? "—" : String(s.entero), "vf-strong"),
+      s.comments ? this.field("Comentarios", String(s.comments)) : null,
+      otros ? this.field("Otros grupos", otros) : null),
+    h("div", { class: "vf-actions" },
+      h("button", { class: "btn btn-outline-primary", type: "button", onclick: () => { this.gradeCuenta = cuenta; this.setSectionKeep("calificaciones"); } }, icon("card-checklist", "me-1"), "Calificaciones"),
+      h("button", { class: "btn btn-outline-secondary", type: "button", onclick: () => Admin.openProfile(cuenta) }, icon("person-vcard", "me-1"), "Ficha completa")));
+    return card;
+  },
+
+  /** Cambia de apartado sin olvidar al alumno elegido. */
+  setSectionKeep(name) {
+    const keep = this.gradeCuenta;
+    this.setSection(name);
+    this.gradeCuenta = keep;
+    this.renderRoster();
+  },
+
+  /* ---------- Apartado: Calificaciones (vertical, sin tablas) ---------- */
+  renderGrades() {
+    const g = this.group;
+    if (!(g.students || []).length) { $("roll-roster").replaceChildren(UI.empty("people", "Este curso no tiene alumnos.")); return; }
+    if (this.gradeCuenta) return this.renderGradeForm();
+    const list = h("div", { class: "roll-roster" });
+    const draw = () => {
+      const shown = this.filteredStudents();
+      if (!shown.length) { list.replaceChildren(UI.empty("search", "Ningún alumno coincide con la búsqueda.")); return; }
+      list.replaceChildren(...shown.map(s => h("button", {
+        class: "vf-pick", type: "button", onclick: () => { this.gradeCuenta = String(s.cuenta); this.renderRoster(); }
+      },
+      h("span", { class: "vf-head-copy" },
+        h("span", { class: "roll-student-name", text: s.nombre || s.cuenta }),
+        h("span", { class: "roll-student-account", text: String(s.cuenta || "") })),
+      h("span", { class: "vf-pick-grade" },
+        h("small", { text: "SIAE" }),
+        h("b", { text: s.entero === null || s.entero === undefined ? "—" : String(s.entero) })),
+      icon("chevron-right", "text-body-secondary"))));
+    };
+    $("roll-tools").replaceChildren(this.searchBox(draw));
+    $("roll-roster").replaceChildren(list);
+    draw();
+  },
+
+  renderGradeForm() {
+    const g = this.group;
+    const ordered = this.filteredStudents();
+    const all = ordered.length ? ordered : (g.students || []);
+    const index = all.findIndex(s => String(s.cuenta) === this.gradeCuenta);
+    const s = all[index] || (g.students || []).find(x => String(x.cuenta) === this.gradeCuenta);
+    if (!s) { this.gradeCuenta = ""; return this.renderGrades(); }
+    const go = step => {
+      const next = all[index + step];
+      if (!next) return;
+      this.gradeCuenta = String(next.cuenta);
+      this.renderGradeForm();
+    };
+    $("roll-tools").replaceChildren(h("div", { class: "vf-pager" },
+      h("button", { class: "btn btn-outline-secondary", type: "button", "aria-label": "Volver a la lista", onclick: () => { this.gradeCuenta = ""; this.renderRoster(); } }, icon("list-ul")),
+      h("button", { class: "btn btn-outline-secondary", type: "button", "aria-label": "Alumno anterior", disabled: index <= 0, onclick: () => go(-1) }, icon("chevron-left")),
+      h("span", { class: "vf-pager-count", text: index >= 0 ? `${index + 1} de ${all.length}` : "" }),
+      h("button", { class: "btn btn-outline-secondary", type: "button", "aria-label": "Alumno siguiente", disabled: index < 0 || index >= all.length - 1, onclick: () => go(1) }, icon("chevron-right"))));
+
+    const items = s.items || {};
+    const comps = (g.components || []).map(comp => {
+      const it = items[comp.id] || {};
+      const extra = isExtraCreditComponent(comp);
+      const weight = extra ? "Puntos sobre el final" : `${Fmt.num(comp.ponderacion)} %`;
+      const value = it.raw === null || it.raw === undefined ? "Sin calificar"
+        : `${Fmt.num(it.raw)} de ${Fmt.num(comp.maximo)}`;
+      const bonus = it.bonus ? h("span", { class: "bonus-tag ms-1" }, icon("stars"), `+${Fmt.num(it.bonus)}`) : null;
+      return h("div", { class: "vf-row vf-comp" },
+        h("dt", { class: "vf-label" }, h("span", { text: comp.nombre }), h("small", { class: "d-block text-body-secondary", text: weight })),
+        h("dd", { class: "vf-value" },
+          h("span", { class: it.raw === null || it.raw === undefined ? "text-body-secondary" : "", text: value }), bonus,
+          it.score10 !== null && it.score10 !== undefined && comp.maximo !== 10
+            ? h("small", { class: "d-block text-body-secondary", text: `${Fmt.grade(it.score10)} en escala de 10` }) : null));
+    });
+    const c = s.counts || {};
+    $("roll-roster").replaceChildren(h("article", { class: "vf-card open" },
+      h("div", { class: "vf-title" },
+        h("div", { class: "roll-student-name", text: s.nombre || s.cuenta }),
+        h("div", { class: "roll-student-account", text: String(s.cuenta || "") })),
+      h("div", { class: "vf-summary" },
+        h("div", {}, h("small", { text: "Promedio actual" }), h("b", { text: Fmt.grade(s.final) })),
+        h("div", {}, h("small", { text: "Si hoy cerrara" }), h("b", { text: Fmt.grade(s.finalStrict) })),
+        h("div", { class: "vf-siae" }, h("small", { text: "SIAE" }), h("b", { text: s.entero === null || s.entero === undefined ? "—" : String(s.entero) }))),
+      h("h2", { class: "vf-section-title", text: "Por componente" }),
+      comps.length ? h("dl", { class: "vf-list" }, ...comps) : UI.empty("sliders2", "Este grupo no tiene ponderaciones."),
+      h("h2", { class: "vf-section-title", text: "Asistencia" }),
+      h("dl", { class: "vf-list" },
+        this.field("Asistencias", String(c.asistencia || 0)),
+        this.field("Faltas", String(c.falta || 0), (c.falta || 0) > 3 ? "vf-alert" : ""),
+        this.field("Justificantes", String(c.justificante || 0))),
+      h("p", { class: "small text-body-secondary mt-2 mb-0", text: "Para capturar o corregir calificaciones usa el panel completo." })));
+  },
+
+  /* ---------- Apartado: Justificantes (por fecha) ---------- */
+  justStatuses() {
+    const list = [
+      { v: "Asistencia", k: "✓", label: "Asistencia", color: "success" },
+      { v: "Falta", k: "✕", label: "Falta", color: "danger" },
+      { v: "Justificante", k: "J", label: "Justificante", color: "info" }
+    ];
+    if (this.useRetardo()) list.splice(1, 0, { v: "Retardo", k: "R", label: "Retardo", color: "warning" });
+    return list;
+  },
+
+  renderJustify() {
+    const g = this.group;
+    if (!g.group.sheet) { $("roll-roster").replaceChildren(UI.empty("calendar-x", "Este curso no tiene una hoja de asistencia configurada.")); return; }
+    if (!(g.students || []).length) { $("roll-roster").replaceChildren(UI.empty("people", "Este curso no tiene alumnos.")); return; }
+    const today = this.today();
+    if (!this.justDate || this.justDate > today) this.justDate = today;
+    const date = this.justDate;
+
+    const input = h("input", { class: "form-control", type: "date", id: "roll-just-date", max: today, value: date, "aria-label": "Fecha" });
+    input.addEventListener("change", () => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.value)) return;
+      this.justDate = input.value > today ? today : input.value;
+      this.renderRoster();
+    });
+    // Últimas fechas con lista: acceso de un toque
+    const recent = ((g.attendance && g.attendance.dates) || []).filter(d => d.key && d.key <= today).slice(-6).reverse();
+    const chips = recent.map(d => h("button", {
+      class: `btn btn-sm ${d.key === date ? "btn-primary" : "btn-outline-secondary"} roll-date-chip`, type: "button",
+      "aria-pressed": String(d.key === date), onclick: () => { this.justDate = d.key; this.renderRoster(); }
+    }, d.label || d.key));
+    const filters = [["todos", "Todos"], ["faltas", "Solo faltas"], ["sin", "Sin marca"]];
+    const filterBar = h("div", { class: "btn-group w-100 roll-filter", role: "group", "aria-label": "Filtrar alumnos" },
+      ...filters.map(([key, label]) => h("button", {
+        class: `btn btn-sm ${this.justFilter === key ? "btn-dark" : "btn-outline-dark"}`, type: "button",
+        "aria-pressed": String(this.justFilter === key), onclick: () => { this.justFilter = key; this.renderRoster(); }
+      }, label)));
+    const exists = this.statusIndex(g, date) >= 0;
+    $("roll-tools").replaceChildren(h("div", { class: "roll-just-tools" },
+      h("label", { class: "form-label small fw-semibold mb-1", for: "roll-just-date", text: "Fecha" }),
+      input,
+      chips.length ? h("div", { class: "roll-date-chips", "aria-label": "Fechas recientes" }, ...chips) : null,
+      exists ? null : h("div", { class: "small text-body-secondary mt-1", text: "Todavía no hay lista en esta fecha; la primera marca la crea." }),
+      filterBar));
+
+    const counts = { Asistencia: 0, Retardo: 0, Falta: 0, Justificante: 0, "": 0 };
+    const students = (g.students || []).slice().sort((a, b) => Rows.collator.compare(a.nombre || "", b.nombre || ""));
+    students.forEach(s => { const st = this.statusAt(s, date); counts[st in counts ? st : ""]++; });
+    const shown = students.filter(s => {
+      const st = this.statusAt(s, date);
+      return this.justFilter === "faltas" ? st === "Falta" : this.justFilter === "sin" ? !st || st === "N/D" : true;
+    });
+    const summary = h("div", { class: "roll-just-count small", role: "status" },
+      `✓ ${counts.Asistencia}`, this.useRetardo() ? ` · R ${counts.Retardo}` : "", ` · ✕ ${counts.Falta} · J ${counts.Justificante} · sin marca ${counts[""]}`);
+    const cards = shown.map(s => {
+      const cuenta = String(s.cuenta || "");
+      const current = this.statusAt(s, date);
+      const opts = this.justStatuses();
+      return h("article", { class: "roll-student-card roll-just-card" },
+        h("div", { class: "roll-student-info" },
+          h("div", { class: "roll-student-name", text: s.nombre || cuenta }),
+          h("div", { class: "roll-student-details" },
+            h("span", { class: "roll-student-account", text: cuenta }),
+            h("span", { class: "roll-student-account", text: current ? `Marca: ${current}` : "Sin marca" }))),
+        h("div", { class: `seg seg-n${opts.length}`, role: "radiogroup", "aria-label": `Marca de ${s.nombre || cuenta}` },
+          ...opts.map(o => h("button", {
+            class: `seg-btn seg-${o.color}${current === o.v ? " on" : ""}`, type: "button", role: "radio",
+            "aria-checked": String(current === o.v), title: o.label, "aria-label": `${o.label}: ${s.nombre || cuenta}`,
+            onclick: () => { if (current !== o.v) this.setMark(cuenta, date, o.v); }
+          }, h("span", { class: "seg-sym", text: o.k }), h("span", { class: "seg-lbl", text: o.label })))));
+    });
+    $("roll-roster").replaceChildren(summary, ...(cards.length ? cards : [UI.empty("check2-all", this.justFilter === "faltas" ? "No hay faltas en esta fecha." : "No hay alumnos sin marca en esta fecha.")]));
+  },
+
+  /** Cambia la marca de una fecha (sin bloqueo: aquí sí se corrige). */
+  setMark(account, date, status) {
+    const group = this.group;
+    const id = this.groupId;
+    const student = group && group.students.find(item => String(item.cuenta) === String(account));
+    if (!student) return;
+    const index = this.statusIndex(group, date);
+    const previous = index < 0 ? "" : ((student.statuses || [])[index] || "");
+    const key = `${id}|${date}|${account}`;
+    const version = (this.markVersions.get(key) || 0) + 1;
+    this.markVersions.set(key, version);
+    this.updateLocalStatus(account, date, status);
+    this.renderRoster();
+    Api.call("saveRollCall", { idCurso: id, date, marks: [{ cuenta: account, status }] }, "admin")
+      .then(() => {
+        if (this.markVersions.get(key) === version) UI.toast("success", `${student.nombre || account}: ${status} el ${date.slice(8, 10)}/${date.slice(5, 7)}.`, 2500);
+      })
+      .catch(error => {
+        if (error.code === "NETWORK" || error.code === "AUTH") return;
+        if (this.markVersions.get(key) === version && this.groupId === id) {
+          this.updateLocalStatus(account, date, previous);
+          this.renderRoster();
+        }
+        UI.toast("danger", error.message);
+      });
   },
 
   updateLocalStatus(account, date, status) {

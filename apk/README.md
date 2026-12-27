@@ -1,9 +1,10 @@
 # CCH Proyectos — APK con Ionic y Capacitor
 
-> - **Versión actual:** `v1.2.0`
-> - **Identificador de entrega:** `CCH-MOB-002` (Build `2`)
+> - **Versión actual:** `v1.3.0`
+> - **Identificador de entrega:** `CCH-MOB-003` (Build `3`)
 > - **ID de aplicación Android:** `mx.unam.cch.proyectos`
-> - **Fecha de corte:** Noviembre 2026
+> - **Fecha de corte:** 27 de diciembre de 2026
+> - **Pendientes del APK:** [PENDIENTES.md](PENDIENTES.md)
 
 Este proyecto convierte en una aplicación Android las dos páginas existentes:
 
@@ -262,6 +263,14 @@ La versión actualizada de `minutas/Code.gs` debe desplegarse como una nueva ver
 ---
 
 ## Historial de versiones del APK
+
+### `CCH-MOB-003` — Versión `1.3.0` (Build `3`) · 27 de diciembre de 2026
+* **Panel 8.0 en la APK:** `www/asistencias/` trae la subida de PDF por partes con reintentos, el orden por nombre, la búsqueda y el SIAE igual que la hoja (redondeo por materia), sin perder las adaptaciones de Android.
+* **Inicio por apartados:** la pantalla inicial muestra cuatro bloques (Pasar asistencia, Datos del alumno, Calificaciones, Justificantes) y aparte el panel completo y Minutas. Fondo blanco.
+* **Barra inferior en el grupo:** dentro de un grupo se cambia de apartado con una barra fija abajo; se ve una sección a la vez.
+* **Calificaciones en vertical:** formulario por alumno (sin tablas) con promedio actual, «si hoy cerrara», SIAE y cada componente; se pasa al siguiente alumno con ‹ y ›.
+* **Justificantes por fecha:** se elige la fecha (o una de las últimas listas) y se cambia la marca de cada alumno a Asistencia, Falta o Justificante; Retardo aparece solo si Apps Script lo tiene activo. Filtros «Solo faltas» y «Sin marca».
+* Sin cambios en Apps Script ni en la conexión con Drive: todo usa `groupData` y `saveRollCall`, que ya existían.
 
 ### `CCH-MOB-002` — Versión `1.2.0` (Build `2`) · Noviembre 2026
 * **Ajuste de SafeArea:** Desplazamiento dinámico superior para librar la barra de notificaciones y cámaras perforadas (notch) en todas las pantallas.
