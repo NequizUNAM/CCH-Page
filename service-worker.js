@@ -1,4 +1,4 @@
-const CACHE_NAME = "cch-pwa-shell-v4";
+const CACHE_NAME = "cch-pwa-shell-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -15,6 +15,8 @@ const APP_SHELL = [
   "./apk/www/icon-192.png",
   "./apk/www/icon-512.png"
 ];
+// Bootstrap e iconos: versión fija que nunca cambia, así que se sirven desde el equipo sin volver a la red
+const CDN_FILE = /^https:\/\/cdn\.jsdelivr\.net\/npm\/bootstrap(?:-icons)?@\d+\.\d+\.\d+\//;
 const CACHEABLE_FILE = /\.(?:html|css|js|json|webmanifest|png|svg|ico|woff2?)$/i;
 
 self.addEventListener("install", event => {
@@ -39,6 +41,16 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   const scope = new URL(self.registration.scope);
+  if (request.method === "GET" && CDN_FILE.test(request.url) && request.mode === "cors") {
+    event.respondWith(caches.open(CACHE_NAME).then(async cache => {
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) event.waitUntil(cache.put(request, response.clone()));
+      return response;
+    }));
+    return;
+  }
   if (request.method !== "GET" || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
   if (request.mode !== "navigate" && !CACHEABLE_FILE.test(url.pathname)) return;
   if (url.search) return;
