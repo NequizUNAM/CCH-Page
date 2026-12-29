@@ -1,8 +1,8 @@
 # Pendientes del APK — CCH Proyectos
 
-- **Versión:** 1.3.0 (Build 3, `CCH-MOB-003`)
-- **Fecha:** 27 de diciembre de 2026
-- **Rama de trabajo:** `apk/secciones-movil` (no se une a `main` sin autorización)
+- **Versión:** 1.3.1 (Build 4, `CCH-MOB-004`)
+- **Fecha:** 29 de diciembre de 2026
+- **Rama de trabajo:** `auditoria/movil-apk` (no se une a `main` sin autorización)
 
 Solo pendientes de la aplicación Android (`apk/`). Los de la página web van en el README raíz.
 
@@ -13,6 +13,9 @@ Solo pendientes de la aplicación Android (`apk/`). Los de la página web van en
 - [x] Calificaciones en formato vertical tipo formulario, sin tablas.
 - [x] Justificantes por fecha: Asistencia, Falta, Justificante (y Retardo si se activa).
 - [x] Fondo blanco y pie «Autor: Pedro Nequiz · 2026».
+- [x] Bootstrap e iconos locales en `www/libs/`: la app abre sin señal (auditoría 29-dic).
+- [x] Corregir el error `t is not defined` en «Mi avance» del alumno (auditoría 29-dic).
+- [ ] Minutas en la APK todavía baja Bootstrap, jQuery y JsRender de internet: sin señal no abre. Se comparte con la web (`../minutas/`), así que cambiarlo toca las dos.
 - [ ] Compilar el APK de prueba en la Lenovo (`npm run android:apk`) e instalarlo en el celular.
 - [ ] Probar en el celular los cuatro apartados con un grupo real.
 - [ ] Probar la subida de un PDF desde la APK (los alumnos suben casi siempre desde el celular).
@@ -24,6 +27,7 @@ Solo pendientes de la aplicación Android (`apk/`). Los de la página web van en
 
 | Versión | Fecha | Cambios |
 |---|---|---|
+| 1.3.1 | 29-dic-2026 | Bootstrap e iconos locales (abre sin señal); corrección de «Mi avance» del alumno. |
 | 1.3.0 | 27-dic-2026 | Panel 8.0, inicio por apartados, calificaciones en vertical, justificantes por fecha. |
 | 1.2.0 | nov-2026 | SafeArea, pase de lista compacto, sesión guardada, iconos CCH. |
 | 1.0.0 | nov-2026 | Empaquetado inicial. |

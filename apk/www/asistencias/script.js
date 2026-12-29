@@ -2294,7 +2294,7 @@ const Student = {
     const rows = comps.map(comp => {
       const item = course.items[comp.id] || { score10: null, bonus: 0 };
       const rawText = isGradeInputComponent(comp) && comp.maximo !== 10 && item.raw !== null ? `${Fmt.num(item.raw)} / ${comp.maximo}` : "";
-      return h("tr", { dataset: { teamId: t.id } },
+      return h("tr", {},
         h("td", { class: "text-start" }, h("div", { class: "fw-semibold", text: comp.nombre }),
           typeHint[comp.tipo] ? h("div", { class: "small text-body-secondary", text: typeHint[comp.tipo] }) : null,
           rawText ? h("div", { class: "small text-body-secondary", text: rawText }) : null),

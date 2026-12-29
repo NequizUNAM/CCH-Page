@@ -1,9 +1,9 @@
 # CCH Proyectos — APK con Ionic y Capacitor
 
-> - **Versión actual:** `v1.3.0`
-> - **Identificador de entrega:** `CCH-MOB-003` (Build `3`)
+> - **Versión actual:** `v1.3.1`
+> - **Identificador de entrega:** `CCH-MOB-004` (Build `4`)
 > - **ID de aplicación Android:** `mx.unam.cch.proyectos`
-> - **Fecha de corte:** 27 de diciembre de 2026
+> - **Fecha de corte:** 29 de diciembre de 2026
 > - **Pendientes del APK:** [PENDIENTES.md](PENDIENTES.md)
 
 Este proyecto convierte en una aplicación Android las dos páginas existentes:
@@ -32,6 +32,7 @@ apk/
 │   ├── icon-512.png
 │   ├── icon-192.png
 │   ├── favicon.png
+│   ├── libs/ (Bootstrap 5.3.3 e iconos 1.11.3, locales)
 │   └── asistencias/
 └── dist/ (salida generada durante el build)
     └── minutas/ (copiada desde ../minutas/)
@@ -263,6 +264,11 @@ La versión actualizada de `minutas/Code.gs` debe desplegarse como una nueva ver
 ---
 
 ## Historial de versiones del APK
+
+### `CCH-MOB-004` — Versión `1.3.1` (Build `4`) · 29 de diciembre de 2026
+* **Abre sin señal:** Bootstrap 5.3.3 y Bootstrap Icons 1.11.3 van dentro del APK en `www/libs/` (antes se bajaban de jsDelivr). Sin internet al abrir, la app se desarmaba (todas las pantallas y ventanas encimadas, sin estilos y con el error `bootstrap is not defined`); ahora muestra los cursos guardados y avisa que no hay conexión. Los exámenes de la APK usan las mismas copias locales.
+* **Vista del alumno:** se corrigió el error `t is not defined` que impedía ver «Mi avance» (asistencias y calificaciones) al entrar con número de cuenta en la APK.
+* Sin cambios en Apps Script ni en la conexión con Drive.
 
 ### `CCH-MOB-003` — Versión `1.3.0` (Build `3`) · 27 de diciembre de 2026
 * **Panel 8.0 en la APK:** `www/asistencias/` trae la subida de PDF por partes con reintentos, el orden por nombre, la búsqueda y el SIAE igual que la hoja (redondeo por materia), sin perder las adaptaciones de Android.
