@@ -2,7 +2,7 @@
 
 - **Versión:** 1.3.1 (Build 4, `CCH-MOB-004`)
 - **Fecha:** 29 de diciembre de 2026
-- **Rama de trabajo:** `auditoria/movil-apk` (no se une a `main` sin autorización)
+- **Rama de trabajo:** `main` (la 1.3.1 se unió el 30-dic-2026 con autorización de Nekiz)
 
 Solo pendientes de la aplicación Android (`apk/`). Los de la página web van en el README raíz.
 
