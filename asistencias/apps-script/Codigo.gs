@@ -27,7 +27,7 @@
  * ============================================================
  */
 
-const API_VERSION = "6.7.0";
+const API_VERSION = "6.8.0";
 const REPORT_PREFIX = "Reporte_";
 
 const SHEETS = {
@@ -4448,6 +4448,7 @@ function removeStudent_(params) {
 // 3. Respaldo por ciclo: un .xlsx por ciclo dentro de un .zip que se
 //    guarda en la MISMA carpeta de Drive que la hoja de cálculo.
 //    Solo si el ZIP quedó guardado se borra lo de esos ciclos.
+//    Si el histórico de algún grupo no se puede calcular, no se borra nada.
 //    Antes de borrar se escribe un resumen por alumno en W_Historial
 //    (para seguir sabiendo "lo tuve en un ciclo anterior").
 // 4. Vaciar tablas: siempre respalda primero (ZIP) y luego borra.
@@ -4669,6 +4670,10 @@ function validateCycles_(list) {
   return cycles;
 }
 
+function historySummary_(history) {
+  return { rows: history.rows.length, problems: history.problems, noFinal: history.noFinal };
+}
+
 function backupPreview_(params) {
   const cycles = validateCycles_(params.cycles);
   const ids = idsForCycles_(cycles);
@@ -4677,7 +4682,8 @@ function backupPreview_(params) {
     cycles,
     courses: ids.size,
     tables: data.tables.map(t => ({ name: t.name, rows: t.count })),
-    reports: data.reports
+    reports: data.reports,
+    history: historySummary_(buildHistory_(ids))
   };
 }
 
@@ -4737,6 +4743,17 @@ function backupCycles_(params) {
     throw new Error(`Para borrar escribe exactamente ${SETTINGS.PURGE_CONFIRM_WORD}.`);
   }
 
+  // 0. Antes de borrar, el histórico de TODOS los grupos debe poder calcularse
+  let history = null;
+  if (purge) {
+    history = buildHistory_(idsForCycles_(cycles));
+    if (history.problems.length) {
+      throw appError_("No se borró nada. El histórico quedaría incompleto en: " +
+        history.problems.map(p => `${p.label} (${p.reason})`).join("; ") +
+        ". Corrígelo e intenta de nuevo, o respalda sin borrar.", "HISTORY");
+    }
+  }
+
   // 1. Un Excel por ciclo
   const blobs = [];
   const perCycle = [];
@@ -4760,7 +4777,7 @@ function backupCycles_(params) {
 
   // 3. Historial y borrado
   const deleted = {};
-  perCycle.forEach(({ ids }) => writeHistory_(ids, file.name));
+  writeHistory_(history.rows, file.name);
   perCycle.forEach(({ ids, data }) => {
     const result = purgeCourses_(ids, data, purgeOptions_(params));
     Object.keys(result).forEach(k => { deleted[k] = (deleted[k] || 0) + result[k]; });
@@ -4771,6 +4788,7 @@ function backupCycles_(params) {
   return {
     file,
     deleted,
+    history: history.rows.length,
     message: `Respaldo guardado (${file.name}) y se borraron ${total} registro(s) de ${cycles.join(", ")}.`
   };
 }
@@ -4838,41 +4856,87 @@ function purgeCourses_(ids, data, options) {
   return deleted;
 }
 
-/** Resumen por alumno de los cursos que se van a borrar → W_Historial. */
-function writeHistory_(ids, backupName) {
+/**
+ * Resumen por alumno de los cursos que se van a borrar → W_Historial.
+ * No escribe nada: devuelve las filas y los problemas que impiden borrar
+ * sin perder datos. Los cursos conservados que ya se archivaron no se repiten.
+ */
+function buildHistory_(ids) {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
   const courses = courseMap_();
   const groups = groupsMap_();
   const cycles = courseCycles_();
   const names = studentNames_();
   const comments = allComments_();
-  const now = new Date();
-  const rows = [];
+  const archived = {};                       // ID_Curso → Set de cuentas ya guardadas
+  Db.read(WEB.HISTORY).rows.forEach(r => {
+    const id = cleanText_(r.ID_Curso);
+    (archived[id] || (archived[id] = new Set())).add(limpiarCuenta_(r.Cuenta));
+  });
+  const rows = [], problems = [], noFinal = [];
 
   ids.forEach(id => {
     const course = courses[id] || { name: id, group: "" };
-    let computed = null;
-    if (groups[id]) {
-      try { computed = computeCourse_(id); } catch (e) { computed = null; }
+    const group = groups[id];
+    const label = (group && group.label) || course.name || id;
+    const done = archived[id];
+    const fail = reason => problems.push({ id, label, reason });
+
+    // Con el curso ya archivado es normal que falte su hoja Reporte_: se borró esa vez
+    if (group && group.sheet && !done) {
+      const sheet = spreadsheet.getSheetByName(group.sheet);
+      if (!sheet) return fail(`no existe la hoja ${group.sheet}`);
+      if (sheet.getLastRow() >= 2 && !reportAttendance_(group.sheet)) return fail(`la hoja ${group.sheet} no tiene la columna «Cuenta»`);
     }
-    const attendance = groups[id] ? reportAttendance_(groups[id].sheet) : null;
+
+    let computed = null;
+    if (group) {
+      try {
+        if (!done) {
+          const lost = componentsFor_(id).find(c => c.tipo === "examen" && c.fuente && !spreadsheet.getSheetByName(String(c.fuente).split("|")[0]));
+          if (lost) return fail(`«${lost.nombre}» usa un examen cuya hoja ya no existe (${String(lost.fuente).split("|")[0]})`);
+        }
+        computed = computeCourse_(id);
+      } catch (e) {
+        return fail(`no se pudieron calcular las calificaciones: ${e.message || e}`);
+      }
+    }
+    const attendance = group ? reportAttendance_(group.sheet) : null;
     const roster = computed ? computed.students : rosterFor_(id, attendance).map(s => ({ cuenta: s.cuenta, nombre: s.nombre }));
 
+    let missing = 0;
     roster.forEach(s => {
       const att = attendance && attendance.rows[s.cuenta];
+      const hasFinal = s.final !== undefined && s.final !== null;
+      // Ya archivado y sin datos nuevos: otra fila solo taparía la buena con una vacía
+      if (done && done.has(s.cuenta) && !hasFinal && !att) return;
+      if (!hasFinal) missing++;
       const notes = comments.filter(c => c.cuenta === s.cuenta && c.idCurso === id).map(c => c.texto);
       rows.push({
         Cuenta: s.cuenta, Nombre: s.nombre || names[s.cuenta] || "", ID_Curso: id,
         Curso: course.name, Grupo: course.group, Ciclo: cycles[id] || "",
         Asistencias: att ? att.counts.asistencia : "",
         Faltas: att ? att.counts.falta : "",
-        Final: s.final !== undefined && s.final !== null ? s.final : "",
-        Comentarios: notes.join(" | ").slice(0, 2000),
-        Respaldo: backupName, Fecha: now
+        Final: hasFinal ? s.final : "",
+        Comentarios: notes.join(" | ").slice(0, 2000)
       });
     });
+    if (missing) noFinal.push({ id, label, count: missing });
   });
 
-  if (rows.length) Db.append(WEB.HISTORY, rows);
+  return { rows, problems, noFinal };
+}
+
+/** Guarda el histórico y comprueba que quedó escrito; si no, detiene el borrado. */
+function writeHistory_(rows, backupName) {
+  if (!rows.length) return;
+  const now = new Date();
+  Db.append(WEB.HISTORY, rows.map(r => Object.assign({}, r, { Respaldo: backupName, Fecha: now })));
+  SpreadsheetApp.flush();
+  const saved = Db.read(WEB.HISTORY).rows.filter(r => cleanText_(r.Respaldo) === backupName).length;
+  if (saved !== rows.length) {
+    throw new Error(`No se borró nada: W_Historial guardó ${saved} de ${rows.length} registro(s). El respaldo ${backupName} sí quedó en Drive.`);
+  }
 }
 
 /** cuenta → [{ curso, grupo, ciclo, final, faltas }] de ciclos ya borrados. */

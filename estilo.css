@@ -266,6 +266,10 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 
 /* Pase de lista (escritorio) */
 .roll-btns .btn { min-width: 2.4rem; font-weight: 700; }
+/* Compacta y centrada: el nombre queda junto a sus botones. Cuenta y botones ocupan solo lo necesario. */
+.roll-wrap { width: fit-content; min-width: min(100%, 34rem); max-width: min(100%, 38rem); margin-inline: auto; }
+.roll-wrap .roll-table :is(th, td):not(.sticky-name) { width: 1%; }
+.roll-wrap .roll-table .name-cell { max-width: 24rem; }
 .roll-row.unmarked td { background: rgba(245, 158, 11, .07); }
 
 /* Tareas */
@@ -332,15 +336,60 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
   display: grid; place-items: center; font-weight: 800; font-size: 1.3rem; color: #fff;
   background: var(--grad-top); box-shadow: 0 0 0 5px rgba(124, 58, 237, .12);
 }
-.group-card {
-  border: 2px solid transparent; border-radius: var(--radius); background: var(--bs-body-bg);
-  padding: .9rem 1rem; box-shadow: var(--shadow); transition: box-shadow .2s, border-color .2s, transform .2s;
+
+/* Ficha como mini dashboard */
+.pf { --pf-ok: #15803d; --pf-warn: #b45309; --pf-bad: #b91c1c; display: grid; gap: .85rem; }
+[data-bs-theme="dark"] .pf { --pf-ok: #4ade80; --pf-warn: #fbbf24; --pf-bad: #f87171; }
+.pf .profile-section { border: 1px solid var(--line); box-shadow: none; margin: 0; }
+.pf-head { display: flex; flex-wrap: wrap; align-items: center; gap: .9rem; }
+.pf-id { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.pf-verdict { display: flex; flex-direction: column; align-items: flex-end; gap: .15rem; max-width: 24rem; text-align: right; }
+.pf-pill { font-weight: 700; padding: .25rem .75rem; border-radius: 999px; border: 1.5px solid currentColor; color: var(--muted); }
+.pf-pill.is-ok { color: var(--pf-ok); } .pf-pill.is-warn { color: var(--pf-warn); } .pf-pill.is-bad { color: var(--pf-bad); }
+.pf-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.pf-tab { display: inline-flex; gap: .6rem; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bs-body-bg); color: inherit; font-size: .875rem; }
+.pf-tab.active { border-color: var(--acc); background: var(--acc-soft); font-weight: 600; }
+.pf-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+.pf-tile { border: 1px solid var(--line); border-radius: 14px; padding: .75rem .9rem; background: var(--bs-body-bg); min-width: 0; }
+.pf-tile-label { font-size: .8rem; font-weight: 600; color: var(--muted); }
+.pf-tile-value { font-size: 1.9rem; font-weight: 700; line-height: 1.25; }
+.pf-tile-value small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: .15rem; }
+.pf-tile.is-bad .pf-tile-value { color: var(--pf-bad); }
+.pf-tile-note { font-size: .78rem; color: var(--muted); margin-top: .4rem; }
+.pf-meter { position: relative; height: 6px; border-radius: 4px; background: var(--bs-secondary-bg); }
+.pf-meter > span { display: block; height: 100%; border-radius: 4px; background: var(--acc); }
+.pf-meter > .is-ok { background: var(--pf-ok); } .pf-meter > .is-warn { background: var(--pf-warn); } .pf-meter > .is-bad { background: var(--pf-bad); }
+.pf-meter > i { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--ink); opacity: .55; }
+.pf-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: .85rem; align-items: start; }
+.pf-grid > :only-child { grid-column: 1 / -1; }
+.pf-col { display: grid; gap: .85rem; min-width: 0; }
+.pf-mark { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .75rem; }
+.pf-months { display: grid; gap: .5rem; }
+.pf-month { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); align-items: center; font-size: .8rem; color: var(--muted); }
+.pf-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.pf-day { width: 2.35rem; height: 2.6rem; padding: 0; border: 0; border-radius: 8px; display: grid; align-content: center; justify-items: center; line-height: 1.15; background: var(--bs-secondary-bg); color: var(--bs-body-color); }
+.pf-day small { font-size: .68rem; }
+.pf-day:hover, .pf-day:focus-visible, .pf-day.asking { outline: 2px solid var(--acc); outline-offset: 1px; }
+.pf-day:disabled { opacity: .5; }
+.pf-editor { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .75rem; padding: .5rem .7rem; border-radius: 10px; background: var(--acc-soft); }
+.pf-grades { display: grid; gap: .7rem; }
+.pf-grade { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(3.2rem, auto); align-items: center; gap: .8rem; }
+.pf-grade-name { line-height: 1.2; overflow-wrap: anywhere; }
+.pf-grade-name small { display: block; color: var(--muted); font-size: .75rem; }
+.pf-grade-value { text-align: right; }
+.pf .profile-project summary > b { margin-right: auto; }
+.pf .profile-collapse:not([open]) > summary, .pf .mini-card:last-child { margin-bottom: 0; }
+.pf-manage { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+.pf-comments { max-height: 18rem; overflow-y: auto; }
+.pf-comments .comment-item { box-shadow: none; background: var(--bs-tertiary-bg); }
+@media (max-width: 991.98px) { .pf-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767.98px) {
+  .pf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .pf-tile { padding: .6rem .7rem; } .pf-tile-value { font-size: 1.6rem; }
+  .pf-verdict { align-items: flex-start; text-align: left; max-width: none; flex-basis: 100%; }
+  .pf-day { width: 2.6rem; height: 2.75rem; }
 }
-.group-card:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); }
-.group-card.active { border-color: var(--acc); box-shadow: 0 0 0 4px rgba(124, 58, 237, .12), var(--shadow-lg); }
-.group-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: .75rem; text-align: center; }
-.group-stats b { display: block; font-size: 1.35rem; line-height: 1.2; }
-.group-stats small { color: var(--muted); font-size: .72rem; }
+
 .profile-tabs .nav-link { white-space: nowrap; }
 .profile-section { background: var(--bs-body-bg); border-radius: 16px; padding: .85rem 1rem; margin-bottom: 1rem; box-shadow: var(--shadow); }
 .profile-title { font-size: .8rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--acc); margin-bottom: .6rem; }
@@ -586,7 +635,6 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 
 /* Ficha: las 4 cifras (promedio, asistencia, faltas, justif.) en 2 columnas en celular. */
 @media (max-width: 576px) {
-  .group-stats { grid-template-columns: repeat(2, 1fr); gap: .75rem .5rem; }
 }
 
 /* Modales con más respiro y secciones de la ficha mejor separadas. */
@@ -601,7 +649,6 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 .att-cell-edit.asking { outline: 3px solid var(--acc); outline-offset: -3px; }
 .att-cell-edit.busy { opacity: .5; cursor: progress !important; }
 .att-editor .btn { min-height: 2.4rem; font-weight: 700; }
-.att-markbar .btn { font-weight: 700; }
 
 /* ============================================================
    15. Mejoras UX v7.1 (triage, riesgo, leyenda, ficha, Captura)
@@ -627,7 +674,6 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 #att-legends { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; }
 
 /* Ficha: resumen de atención + secciones plegables. */
-.attention-strip { margin-bottom: .5rem; }
 .profile-collapse > summary { cursor: pointer; list-style: none; margin-bottom: .6rem; }
 .profile-collapse > summary::-webkit-details-marker { display: none; }
 .profile-collapse > summary::before { content: "\25b8  "; }
@@ -637,10 +683,6 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 .profile-project summary::-webkit-details-marker { display: none; }
 .profile-project summary::before { content: "\25b8  "; margin-right: .25rem; }
 .profile-project[open] summary::before { content: "\25be  "; }
-.profile-attendance,
-.att-markbar { align-items: center; }
-.profile-enrollments { max-width: 100%; }
-.profile-enrollments .badge { white-space: normal; text-align: center; }
 
 /* Captura: ancho mínimo para las columnas Final y SIAE. */
 .table-cch .cap-final, .table-cch .cap-entera { min-width: 4.5rem; }
@@ -658,7 +700,6 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
 
 @media (min-width: 768px) and (max-width: 991.98px) {
   .container-xl { max-width: 100%; padding-left: 1.25rem; padding-right: 1.25rem; }
-  .group-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .modal-dialog { max-width: min(94vw, 900px); }
 }
 
@@ -689,7 +730,6 @@ td.has-same.has-prev { box-shadow: inset 3px 0 0 #38bdf8, inset 6px 0 0 #a78bfa;
   .app-nav .navbar-brand span { font-size: .95rem; }
   .app-nav .btn { padding: .35rem .5rem; }
   .app-nav #btn-admin .d-none.d-sm-inline { display: none !important; }
-  .group-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .roll-savebar { gap: .45rem; padding-left: .6rem; padding-right: .6rem; }
   .roll-counter { max-width: 48%; }
   .roll-savebar .btn { min-height: 2.8rem; padding: .35rem .55rem; }

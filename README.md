@@ -99,6 +99,8 @@ El tema predeterminado es **Claro**, con fondo blanco. En **Preferencias → Tem
 - Los accesos a exámenes activos se muestran en el Dashboard únicamente en escritorio (768 px o más y con un dispositivo de entrada que permita apuntar). Los exámenes se presentan desde una computadora o laptop, no desde un celular o tableta.
 - El Dashboard no muestra el QR. Las copias web y APK deben conservar este comportamiento; sus fuentes siguen siendo independientes.
 
+**Cambio de ciclo (Mantenimiento).** «Respaldo por ciclo» marca de inicio asistencias, hojas `Reporte_`, calificaciones con ponderaciones y tareas; alumnos, comentarios y cursos se conservan. Desde `Codigo.gs` 6.8.0, antes de borrar se calcula el resumen de `W_Historial` de todos los grupos: si falta una hoja o falla un cálculo no se borra nada y el panel indica qué grupo corregir. Requiere publicar una versión nueva de `asistencias/apps-script/Codigo.gs`.
+
 ## Indicadores de carga y recargas
 
 En Asistencias, las lecturas se mantienen en paralelo y las solicitudes de lectura repetidas se comparten. En el APK, el panel y las fichas muestran primero la última información guardada localmente cuando está disponible, incluso si ya venció su tiempo de frescura, y la actualizan al recuperar conexión. Los loaders indican las cargas que no tienen una copia local.
@@ -121,6 +123,7 @@ El soporte offline no significa que las páginas o los datos remotos estén disp
 | --- | --- |
 | Lanzador del APK (`apk/www/index.html`) | Es una pantalla estática local; puede abrir los módulos empaquetados. |
 | Asistencias del APK (`apk/www/asistencias/`) | Muestra caché previa de alumno/panel y conserva escrituras en IndexedDB para reintento al reconectar. No todas las escrituras tienen proyección optimista completa: algunas pantallas pueden seguir esperando respuesta del servidor. |
+| Panel web de Asistencias (`index.html`, `script.js`, 8.1) | Calificaciones, importación, pase de lista y evaluación de proyectos se guardan primero en IndexedDB, se ven al instante en la tabla y se envían en segundo plano. Lo pendiente se vuelve a aplicar al recargar. Sin internet se muestra la última copia aunque haya caducado. Lo que el servidor rechaza queda en la cola para reintentar o descartar. El promedio se recalcula al sincronizar. Iniciar sesión, revisar evidencias, editar desde la ficha del alumno y cambiar la configuración requieren conexión. |
 | Bitácoras del APK (`apk/www/bitacoras/`) | Guarda el snapshot de los datos en `localStorage` y lo restaura al abrir, incluso offline, si la sesión quedó guardada en el dispositivo. Si ya hay snapshot, no relee todo el servidor en cada inicio; la actualización completa se hace con ↻ o al recuperar conexión. Las escrituras se proyectan localmente y la outbox de IndexedDB las envía al reconectar. Los errores quedan visibles para reintento o descarte. |
 | Exámenes (`examenes_*.html`) | Conservan respuestas y una copia versionada del banco JSON en el dispositivo, y encolan el envío de resultados. El login y el inicio de un examen nuevo requieren conexión con Apps Script; los bancos JSON se sirven como archivos estáticos locales/cacheables. |
 

@@ -12,7 +12,7 @@
 const CONFIG = {
   // URL del Web App para la página web. En el APK se solicita al iniciar.
   API_URL: "https://script.google.com/macros/s/AKfycbzRIZgmBVjWmPli3DObrzo-JZqyVhP3ePja0aRz_q4gdusi4S37Ad1aT4m4UZ2AsbAx/exec",
-  VERSION: "8.0",
+  VERSION: "8.1",
   REQUEST_TIMEOUT_MS: 45000,
   SYNC_TIMEOUT_MS: 330000,
   UPLOAD_CHUNK_TIMEOUT_MS: 300000,   // un bloque de 2 MB en red móvil lenta puede tardar varios minutos
@@ -335,6 +335,7 @@ const ApiQueue = {
   DB_NAME: "cch-request-queue",
   STORE_NAME: "requests",
   RETRY_MS: 1500,
+  BUSY: /otra sincronización en curso/i,
   MAX_RETRY_MS: 30000,
   db: null,
   jobs: [],
@@ -413,7 +414,9 @@ const ApiQueue = {
       owner: auth === "student" ? student.cuenta : auth,
       createdAt: Date.now(), attempts: 0, warned: false,
       background: !!options.background,
-      retryMs: Number(options.retryMs) || 0
+      retryMs: Number(options.retryMs) || 0,
+      groupId: options.groupId || "",          // grupo afectado (para pintarlo antes de que llegue a Drive)
+      label: options.label || ""
     };
     await this.persist(job);
     this.jobs.push(job);
@@ -434,7 +437,14 @@ const ApiQueue = {
   },
 
   /** Primer envío que tiene sesión para salir; los de otra sesión esperan sin estorbar. */
-  nextJob() { return this.jobs.find(job => this.hasCredentials(job)) || null; },
+  nextJob() { return this.jobs.find(job => !job.failed && this.hasCredentials(job)) || null; },
+
+  /** Volvió la señal: se envía ya, sin esperar el siguiente reintento programado. */
+  wakeUp() {
+    this.jobs.forEach(job => { delete job.nextAttemptAt; });
+    this.render();
+    this.kick();
+  },
 
   kick() {
     if (this.running || !this.jobs.length) return;
@@ -457,7 +467,10 @@ const ApiQueue = {
         const job = this.nextJob();
         if (!job) break;
         try {
+          // La copia local del grupo se conserva con el cambio ya aplicado (el envío la borraría)
+          const kept = job.groupId ? Cache.get("g:" + job.groupId) : null;
           const result = await Api._call(job.action, job.params, job.auth, job.id);
+          if (kept) { Pending.applyJob(kept.d, job); Cache.set("g:" + job.groupId, kept.d); }
           try { await this.remove(job); }
           catch (storageError) { UI.toast("danger", `La solicitud se completó, pero no se pudo retirar de la cola local: ${storageError.message}`); }
           this.jobs.splice(this.jobs.indexOf(job), 1);
@@ -465,7 +478,10 @@ const ApiQueue = {
           if (waiter && waiter.resolve) waiter.resolve(result);
           else if (job.background) {
             if (job.action === "saveTeamEval") Admin.confirmTeamEvalSynced(job.params.teamId);
-            UI.toast("success", result.message || "Calificación sincronizada.");
+            const errors = result.errors || [];
+            UI.toast(errors.length ? "warning" : "success",
+              (result.message || "Cambios sincronizados.") + (errors.length ? "\n" + errors.slice(0, 6).join("\n") : ""), errors.length ? 9000 : 5000);
+            if (job.groupId) Admin.refreshSoon(job.groupId);
           }
           // La página se cerró justo al iniciar la carga: se libera el lugar para poder reintentar
           else if (job.action === "beginEvidenceUpload") { if (result.uploadId) Uploads.release(result.uploadId); }
@@ -478,21 +494,32 @@ const ApiQueue = {
             this.render();
             return;
           }
-          if (error.code === "NETWORK") {
+          // «Hay otra sincronización en curso»: el servidor está ocupado, no rechazó los datos
+          if (error.code === "NETWORK" || (job.background && this.BUSY.test(error.message))) {
             job.attempts++;
             const delay = job.retryMs || Math.min(this.RETRY_MS * Math.pow(2, Math.min(job.attempts - 1, 5)), this.MAX_RETRY_MS);
             job.nextAttemptAt = Date.now() + delay;
+            const firstWarning = job.background && !job.warned;
             if (job.background) job.warned = true;
             try { await this.persist(job); }
             catch (storageError) { UI.toast("danger", `No se pudo actualizar el estado de la cola local: ${storageError.message}`); }
             this.render();
-            if (job.background) {
-              const minutes = Math.max(1, Math.round(delay / 60000));
-              UI.toast("warning", `No se pudo enviar la calificación. Se reintentará en ${minutes} minutos; puedes seguir revisando otros proyectos.`, 9000);
+            if (firstWarning) {
+              UI.toast("warning", "Sin conexión con el servidor. Tus cambios están guardados en este navegador y se enviarán solos; puedes seguir calificando.", 9000);
             }
             this.running = false;
             this.retryTimer = setTimeout(() => this.kick(), delay);
             return;
+          }
+          if (job.background) {
+            // El servidor lo rechazó: no se pierde la captura; queda para reintentar o descartar
+            job.failed = error.message || "Error desconocido";
+            try { await this.persist(job); }
+            catch (storageError) { UI.toast("danger", `No se pudo actualizar el estado de la cola local: ${storageError.message}`); }
+            this.render();
+            UI.toast("danger", `No se guardó «${job.label || job.action}»: ${job.failed}\nToca el aviso de pendientes para reintentar o descartar.`);
+            if (job.groupId) Admin.refreshSoon(job.groupId);
+            continue;
           }
           try { await this.remove(job); }
           catch (storageError) { UI.toast("danger", `No se pudo retirar la solicitud fallida de la cola local: ${storageError.message}`); }
@@ -514,20 +541,25 @@ const ApiQueue = {
     const button = $("sync-status");
     if (!button) return;
     const count = this.jobs.length;
-    button.classList.toggle("d-none", !count);
+    const failed = this.jobs.filter(job => job.failed).length;
+    const offline = navigator.onLine === false;
+    button.classList.toggle("d-none", !count && !offline);
+    const pending = `${count} pendiente${count === 1 ? "" : "s"}`;
     button.replaceChildren(
-      h("span", { class: "spinner-border spinner-border-sm", role: "status", "aria-hidden": "true" }),
-      ` ${count} pendiente${count === 1 ? "" : "s"}`
+      failed ? icon("exclamation-triangle-fill", "text-warning")
+        : offline ? icon("wifi-off")
+        : h("span", { class: "spinner-border spinner-border-sm", role: "status", "aria-hidden": "true" }),
+      failed ? ` ${failed} con error` : offline ? ` Sin internet${count ? ` · ${pending}` : ""}` : ` ${pending}`
     );
-    button.title = count ? "Ver solicitudes guardadas en la cola de sincronización" : "";
-    button.setAttribute("aria-label", `${count} solicitudes pendientes de sincronización`);
+    button.title = count ? "Ver lo guardado en este navegador que falta enviar" : "Sin internet: lo que guardes se enviará al volver la señal";
+    button.setAttribute("aria-label", `${offline ? "Sin internet. " : ""}${count} solicitudes pendientes de sincronización`);
     if (count) this.checkAge();
   },
 
   checkAge() {
     const now = Date.now();
     this.jobs.forEach(job => {
-      if (!job.warned && now - job.createdAt >= 5 * 60 * 1000) {
+      if (!job.warned && !job.failed && now - job.createdAt >= 5 * 60 * 1000) {
         job.warned = true;
         this.warned.add(job.id);
         this.persist(job).catch(error => UI.toast("danger", error.message));
@@ -537,11 +569,72 @@ const ApiQueue = {
   },
 
   showDetails() {
-    const list = h("ul", { class: "mb-0" }, this.jobs.map(job => h("li", {}, `${job.action} · ${new Date(job.createdAt).toLocaleTimeString("es-MX")}`)));
-    UI.modal({
+    let modal;
+    const retry = async job => {
+      delete job.failed; delete job.nextAttemptAt;
+      try { await this.persist(job); } catch (error) { UI.toast("danger", error.message); }
+      modal.close();
+      this.render();
+      this.kick();
+    };
+    const discard = async job => {
+      modal.close();
+      if (!(await UI.confirm(`¿Descartar «${job.label || job.action}»? Ese cambio no llegará a Drive.`, { okText: "Descartar", danger: true }))) return;
+      try { await this.remove(job); } catch (error) { return UI.toast("danger", error.message); }
+      this.jobs.splice(this.jobs.indexOf(job), 1);
+      this.render();
+      if (job.groupId) Admin.refreshSoon(job.groupId);
+    };
+    const list = h("ul", { class: "mb-0" }, this.jobs.map(job => h("li", { class: "mb-1" },
+      `${job.label || job.action} · ${new Date(job.createdAt).toLocaleTimeString("es-MX")}`,
+      job.failed ? h("div", { class: "small text-danger" }, job.failed) : null,
+      job.failed ? h("div", { class: "d-flex gap-2 mt-1" },
+        h("button", { class: "btn btn-sm btn-outline-primary", type: "button", onclick: () => retry(job) }, "Reintentar"),
+        h("button", { class: "btn btn-sm btn-outline-danger", type: "button", onclick: () => discard(job) }, "Descartar")) : null)));
+    modal = UI.modal({
       title: [icon("arrow-repeat", "me-2"), "Cola de sincronización"],
-      body: h("div", {}, h("p", { class: "small text-body-secondary", text: "Los guardados y eliminaciones se procesan en orden. Las consultas continúan en paralelo." }), list)
+      body: h("div", {}, h("p", { class: "small text-body-secondary", text: "Lo que falta enviar está guardado en este navegador. Se envía en orden y solo cuando hay internet y sesión abierta." }),
+        this.jobs.length ? list : h("p", { class: "mb-0", text: "No hay nada pendiente." }))
     });
+  }
+};
+
+/* ============================================================
+   CAMBIOS PENDIENTES
+   Lo que sigue en la cola se aplica sobre los datos del grupo cada
+   vez que se cargan (de la caché o del servidor), para que la tabla
+   muestre lo capturado aunque todavía no llegue a Drive.
+   ============================================================ */
+const Pending = {
+  has(groupId) { return ApiQueue.jobs.some(job => job.groupId === groupId && !job.failed); },
+  apply(group) {
+    if (group && group.group) ApiQueue.jobs.forEach(job => {
+      if (job.background && !job.failed && job.groupId === group.group.id) Pending.applyJob(group, job);
+    });
+    return group;
+  },
+  applyJob(group, job) {
+    const p = job.params;
+    if (job.action === "saveGrades") {
+      p.entries.forEach(entry => {
+        const student = group.students.find(s => s.cuenta === entry.cuenta);
+        const comp = group.components.find(c => c.id === entry.componentId);
+        if (!student || !comp) return;
+        const item = student.items[comp.id] || (student.items[comp.id] = {});
+        item.base = entry.valor === "" ? null : Number(entry.valor);
+        // El promedio lo calcula el servidor; aquí solo cambia lo capturado
+        if (!isParticipationComponent(comp)) item.score10 = item.base === null || !comp.maximo ? null : Math.round(item.base / comp.maximo * 1000) / 100;
+      });
+    } else if (job.action === "saveRollCall") {
+      p.marks.forEach(mark => Admin.applyRollMark(p.idCurso, mark.cuenta, p.date, mark.status, null, group));
+    } else if (job.action === "saveTeamEval") {
+      (group.projects || []).forEach(project => project.teams.filter(t => t.id === p.teamId).forEach(team => {
+        const total = project.rubros.reduce((sum, rubric) => sum + (Number(p.stars[rubric]) || 0), 0);
+        team.stars = Object.assign({}, p.stars);
+        team.calificacion = total ? Math.round(total / (5 * project.rubros.length) * 10 * 100) / 100 : 0;
+        team.observaciones = p.observaciones;
+      }));
+    }
   }
 };
 
@@ -1050,7 +1143,8 @@ const Cache = {
       const x = JSON.parse(localStorage.getItem(Cache.PREFIX + key) || "null");
       if (!x || x.v !== CONFIG.VERSION) return null;
       const ttl = x.ttl || Cache.TTL_MS;
-      return Date.now() - x.t < ttl ? x : null;
+      // Sin internet, lo último guardado es mejor que nada aunque ya haya caducado
+      return navigator.onLine === false || Date.now() - x.t < ttl ? x : null;
     } catch (e) { return null; }
   },
   set(key, data, ttlMs) {
@@ -1075,6 +1169,7 @@ const Cache = {
   },
   /** Borra solo las entradas caducadas o de otra versión. */
   prune() {
+    if (navigator.onLine === false) return;   // sin internet no hay de dónde volver a pedirlo
     try {
       Object.keys(localStorage).filter(k => k.startsWith(Cache.PREFIX)).forEach(k => {
         try {
@@ -1362,7 +1457,11 @@ const App = {
       App.sessionExpired("admin", "Tu sesión de administrador expiró. Vuelve a entrar.");
     });
     ApiQueue.init();
-    window.addEventListener("online", () => ApiQueue.kick());
+    window.addEventListener("online", () => {
+      ApiQueue.wakeUp();
+      if (Session.get("admin") && Admin.group) Admin.refreshSoon(Admin.group.group.id);
+    });
+    window.addEventListener("offline", () => ApiQueue.render());
     window.setInterval(() => ApiQueue.checkAge(), 15000);
 
     // Al cruzar el tamaño celular ↔ computadora se redibuja la pestaña del panel
@@ -1515,7 +1614,7 @@ const App = {
     Uploads.close();
     await ApiQueue.init();
     if (ApiQueue.jobs.length) {
-      UI.toast("warning", "Hay solicitudes guardándose o esperando conexión. Espera a que se sincronicen antes de cerrar sesión.");
+      UI.toast("warning", "Hay cambios que aún no llegan a Drive. Espera a que se envíen (o resuélvelos en el aviso de pendientes) antes de cerrar sesión.");
       return;
     }
     if (Admin.dirty && Admin.dirty.size && !(await UI.confirm("Tienes calificaciones sin guardar. ¿Salir de todos modos?", { okText: "Salir", danger: true }))) return;
@@ -2466,9 +2565,11 @@ const Admin = {
     Admin.resetTabPanes();
     if (!id) { Admin.group = null; Admin.renderTab(); return; }
     const token = (Admin._loadToken = (Admin._loadToken || 0) + 1);
+    await ApiQueue.init();                             // lo pendiente debe estar leído antes de pintar
+    if (token !== Admin._loadToken) return;
     const cached = Cache.get("g:" + id);
     if (cached) {
-      Admin.group = cached.d;
+      Admin.group = Pending.apply(structuredClone(cached.d));
       Admin.renderStats(true);
       Admin.renderTab();
     } else {
@@ -2477,12 +2578,17 @@ const Admin = {
     }
     const pre = Admin._prefetch;
     Admin._prefetch = null;
+    const epoch = Cache.epoch;
     try {
       const fresh = await (pre && pre.id === id ? pre.promise : Api.call("groupData", { idCurso: id }, "admin"));
       if (token !== Admin._loadToken) return;          // el usuario ya cambió de grupo
-      Cache.set("g:" + id, fresh);
+      // Mientras se leía se guardó algo: esta copia puede venir sin ese cambio
+      if (epoch !== Cache.epoch) {
+        Admin.refreshSoon(id);
+        if (cached) return;
+      } else Cache.set("g:" + id, fresh);
       const changed = !cached || JSON.stringify(cached.d) !== JSON.stringify(fresh);
-      Admin.group = fresh;
+      Admin.group = Pending.apply(structuredClone(fresh));
       Admin.renderStats(false);
       Admin.warmGroups();
       if (!changed) return;
@@ -2490,8 +2596,60 @@ const Admin = {
       if (busy) UI.toast("info", "Hay datos más recientes; se mostrarán al recargar.");
       else Admin.renderTab();
     } catch (error) {
+      if (cached && token === Admin._loadToken) Admin.renderStats(false);   // se queda lo guardado; quita «actualizando»
       if (error.code !== "AUTH" && !cached) Admin.content().replaceChildren(UI.empty("exclamation-octagon", error.message));
     }
+  },
+
+  /**
+   * Al terminar los envíos de un grupo, trae promedios y estadísticas ya
+   * calculados. No interrumpe: espera si estás capturando o hay una ventana abierta.
+   */
+  refreshSoon(id, delay = 1200) {
+    clearTimeout(Admin._refreshTimer);
+    Admin._refreshTimer = setTimeout(() => Admin.refreshGroup(id), delay);
+  },
+  async refreshGroup(id) {
+    const current = () => Session.get("admin") && Admin.group && Admin.group.group.id === id;
+    if (!current() || navigator.onLine === false || Pending.has(id)) return;
+    const focused = document.activeElement;
+    const typing = !!focused && /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName) && !!focused.closest("#view-admin");
+    const rolling = Admin.rollDraft && Admin.rollDraft.touched;
+    // Solo se redibujan tablas de consulta y captura; proyectos o ponderaciones pueden tener algo a medias
+    if (!["asistencia", "lista"].includes(Admin.activeTab)) return Admin.refreshSoon(id, 5000);
+    if (Admin.dirty.size || typing || rolling || $("modal-generic").classList.contains("show")) return Admin.refreshSoon(id, 5000);
+    const epoch = Cache.epoch, token = Admin._loadToken;
+    try {
+      const fresh = await Api.call("groupData", { idCurso: id }, "admin");
+      if (!current() || token !== Admin._loadToken) return;
+      if (epoch !== Cache.epoch) return Admin.refreshSoon(id);
+      Cache.set("g:" + id, fresh);
+      // Empezó a capturar mientras llegaba la respuesta: se deja para después
+      if (Admin.dirty.size || (Admin.rollDraft && Admin.rollDraft.touched) || $("modal-generic").classList.contains("show")) return Admin.refreshSoon(id, 5000);
+      const next = Pending.apply(structuredClone(fresh));
+      if (JSON.stringify(next) === JSON.stringify(Admin.group)) return;
+      Admin.group = next;
+      Admin.renderStats(false);
+      Admin.redrawTabs();
+    } catch (error) { /* se queda lo que ya se ve; se actualizará al recargar */ }
+  },
+
+  /** Redibuja la pestaña visible; las demás se redibujan al abrirlas. */
+  redrawTabs() {
+    document.querySelectorAll(".adm-tab-pane").forEach(pane => { pane.dataset.loaded = ""; });
+    Admin.renderTab();
+  },
+
+  /** Guarda en este navegador, pinta el cambio al instante y lo envía en segundo plano. */
+  async saveLocalFirst(action, params, label) {
+    await Api.enqueueBackground(action, params, "admin", { groupId: params.idCurso, label });
+    if (Admin.group && Admin.group.group.id === params.idCurso) {
+      Pending.applyJob(Admin.group, { action, params });
+      Admin.renderStats(false);
+    }
+    UI.toast("info", navigator.onLine === false
+      ? "Guardado en este navegador. Se enviará a Drive cuando vuelva internet."
+      : "Guardado. Se envía a Drive en segundo plano; puedes seguir.", 3500);
   },
 
   /** Con el panel en reposo, adelanta los demás grupos activos, uno por uno, para que cambiar de grupo sea inmediato. */
@@ -2519,7 +2677,7 @@ const Admin = {
    * ficha (conteos y, si la fecha es nueva, la columna, en orden cronológico).
    * El servidor ya guardó; la caché de la ficha se invalidó al guardar.
    */
-  applyRollMark(idCurso, cuenta, dateKey, status, att) {
+  applyRollMark(idCurso, cuenta, dateKey, status, att, target = null) {
     const countFrom = statuses => {
       const c = { asistencia: 0, falta: 0, justificante: 0, nd: 0, otro: 0 };
       statuses.forEach(v => {
@@ -2543,7 +2701,7 @@ const Admin = {
       att.counts = countFrom(att.dates.map(d => d.status));
     }
     // El grupo abierto detrás del modal
-    const g = Admin.group;
+    const g = target || Admin.group;
     if (g && g.group.id === idCurso && g.attendance) {
       const dates = g.attendance.dates;
       let i = dates.findIndex(d => d.key === dateKey);
@@ -2558,7 +2716,7 @@ const Admin = {
         s.statuses[i] = status || "";
         s.counts = countFrom(s.statuses);
       }
-      Admin.renderStats(false);
+      if (!target) Admin.renderStats(false);
     }
   },
 
@@ -3404,6 +3562,7 @@ const Admin = {
       counter.textContent = `✓ ${c.Asistencia} · ✗ ${c.Falta} · J ${c.Justificante} · sin marcar ${c[""]}`;
       saveBtn.replaceChildren(icon("save", "me-1"), `Guardar (${changed})`);
       saveBtn.disabled = !changed;
+      if (Admin.rollDraft && Admin.rollDraft.key === draftKey) Admin.rollDraft.touched = changed > 0;
     };
 
     const tbody = h("tbody");
@@ -3476,11 +3635,10 @@ const Admin = {
     saveBtn.addEventListener("click", async () => {
       const list = g.students.filter(s => marks[s.cuenta] !== original[s.cuenta]).map(s => ({ cuenta: s.cuenta, status: marks[s.cuenta] }));
       try {
-        const r = await UI.busy(saveBtn, () => Api.call("saveRollCall", { idCurso: g.group.id, date: dateInput.value, marks: list }, "admin"));
-        UI.toast("success", r.message);
-        Admin.rollDate = dateInput.value;
+        await Admin.saveLocalFirst("saveRollCall", { idCurso: g.group.id, date, marks: list }, `Asistencia ${date} · ${g.group.label || g.group.id}`);
+        Admin.rollDate = date;
         Admin.rollDraft = null;
-        Admin.loadGroup();
+        Admin.redrawTabs();
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     });
 
@@ -3503,10 +3661,10 @@ const Admin = {
 
     content.replaceChildren(...kids(
       di === -1 ? h("div", { class: "alert alert-info py-2 small" }, icon("info-circle", "me-1"), `Aún no hay columna del ${Fmt.date(date + "T12:00:00")} en ${g.group.sheet}; se creará al guardar.`) : null,
-      h("div", { class: "table-wrap" }, h("table", { class: "table table-bordered table-hover table-cch roll-table" },
+      h("div", { class: "table-wrap roll-wrap" }, h("table", { class: "table table-bordered table-hover table-cch roll-table" },
         h("thead", {}, h("tr", {}, Rows.head(Admin.sorts.roll, "cuenta", "Cuenta", () => draw(), { cls: "sticky-col" }), Rows.head(Admin.sorts.roll, "nombre", "Nombre", () => draw(), { cls: "text-start sticky-col sticky-name" }), h("th", { text: OPTIONS.map(o => o.k).join(" · ") }))),
         tbody)),
-      h("p", { class: "small text-body-secondary mt-2 mb-0", text: "Se guarda en la hoja Reporte_ y en Attendance Log. Toca otra vez para desmarcar." })
+      h("p", { class: "small text-body-secondary text-center mt-2 mb-0", text: "Se guarda en la hoja Reporte_ y en Attendance Log. Toca otra vez para desmarcar." })
     ));
   },
 
@@ -3745,10 +3903,10 @@ const Admin = {
     });
     ok.addEventListener("click", async () => {
       try {
-        const r = await UI.busy(ok, () => Api.call("saveGrades", { idCurso: g.group.id, entries }, "admin"));
-        UI.toast(r.errors.length ? "warning" : "success", r.message + (r.errors.length ? "\n" + r.errors.slice(0, 6).join("\n") : ""), 9000);
+        ok.disabled = true;
+        await Admin.saveLocalFirst("saveGrades", { idCurso: g.group.id, entries }, `${entries.length} calificación(es) importadas · ${g.group.label || g.group.id}`);
         m.close();
-        Admin.loadGroup();
+        Admin.redrawTabs();
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     });
   },
@@ -3765,13 +3923,15 @@ const Admin = {
       const [cuenta, componentId] = key.split("|");
       return { cuenta, componentId, valor };
     });
+    const group = Admin.group.group;
+    button.disabled = true;                            // evita un doble envío; se redibuja enseguida
     try {
-      const r = await UI.busy(button, () => Api.call("saveGrades", { idCurso: Admin.group.group.id, entries }, "admin"));
-      UI.toast(r.errors.length ? "warning" : "success", r.message + (r.errors.length ? "\n" + r.errors.slice(0, 6).join("\n") : ""));
+      await Admin.saveLocalFirst("saveGrades", { idCurso: group.id, entries }, `${entries.length} calificación(es) · ${group.label || group.id}`);
       Admin.dirty = new Map();
-      Admin.loadGroup();
+      Admin.redrawTabs();
     } catch (error) {
-      if (error.code !== "AUTH") UI.toast("danger", error.message);
+      button.disabled = false;
+      UI.toast("danger", `No se pudo guardar en este navegador: ${error.message}`);
     }
   },
 
@@ -4198,7 +4358,7 @@ const Admin = {
       try {
         await Api.enqueueBackground("saveTeamEval", {
           teamId: team.id, stars: Object.assign({}, stars), observaciones: obs.value
-        }, "admin", { retryMs: 3 * 60 * 1000 });
+        }, "admin", { groupId: Admin.group ? Admin.group.group.id : "", label: `Proyecto ${project.nombre} · ${team.nombre}` });
         const total = project.rubros.reduce((sum, rubric) => sum + (Number(stars[rubric]) || 0), 0);
         team.stars = Object.assign({}, stars);
         team.calificacion = total ? Math.round(total / (5 * project.rubros.length) * 10 * 100) / 100 : 0;
@@ -4939,11 +5099,11 @@ const Admin = {
   },
 
   /**
-   * Ficha en UNA sola vista:
-   *   arriba  → una card de resumen por grupo (clic = cambia el detalle);
-   *             por defecto el grupo que tienes abierto en la tabla
-   *   abajo   → detalle del grupo elegido (asistencia, calificaciones, proyectos)
-   *             + comentarios, evidencias, inscripciones e historial
+   * Ficha como mini dashboard, de lo general a lo particular:
+   *   1. quién es y cómo va (riesgo y motivos)
+   *   2. cuatro indicadores del grupo elegido (por defecto, el abierto en la tabla)
+   *   3. izquierda: asistencia y calificaciones · derecha: comentarios, proyectos,
+   *      extracurriculares y ciclos anteriores
    */
   drawProfile(body, p) {
     UI.disposePopovers(body);
@@ -4958,67 +5118,155 @@ const Admin = {
     const collapsible = (title, iconName, open, ...children) => h("details", { class: "profile-section profile-collapse", open: open || undefined },
       h("summary", { class: "profile-title" }, icon(iconName, "me-1"), title), ...children);
 
-    // ---------- Cards de grupos ----------
-    const cardsRow = h("div", { class: "row g-3 mb-3" });
-    const detail = h("div");
-    const drawCards = () => cardsRow.replaceChildren(...groups.map(gr => {
+    // ---------- Selector de grupo (solo si tiene más de uno) ----------
+    const groupTabs = h("div", { class: "pf-tabs", role: "group", "aria-label": "Grupos del alumno" });
+    const drawTabs = () => groupTabs.replaceChildren(...groups.map(gr => h("button", {
+      type: "button", class: `pf-tab ${gr.idCurso === selected ? "active" : ""}`, "aria-pressed": String(gr.idCurso === selected),
+      onclick: () => { selected = gr.idCurso; drawTabs(); drawDetail(); }
+    }, h("span", { text: gr.label }), h("b", { text: Fmt.grade(gr.final) }))));
+
+    // ---------- Indicadores ----------
+    /** Barra delgada de 0 a 100 %, con una marca opcional en el mínimo esperado. */
+    const meter = (pct, tone, goal) => h("div", { class: "pf-meter", "aria-hidden": "true" },
+      h("span", { class: tone ? `is-${tone}` : "", style: { width: `${Math.max(0, Math.min(100, pct || 0))}%` } }),
+      goal === undefined ? null : h("i", { style: { left: `${goal}%` } }));
+    const tile = (label, iconName, value, unit, note, tone, bar) => h("div", { class: `pf-tile ${tone ? `is-${tone}` : ""}` },
+      h("div", { class: "pf-tile-label" }, icon(iconName, "me-1"), label),
+      h("div", { class: "pf-tile-value" }, value, unit ? h("small", { text: unit }) : null),
+      bar, h("div", { class: "pf-tile-note", text: note }));
+    const verdictBox = h("div", { class: "pf-verdict" });
+    const kpis = h("div", { class: "pf-kpis" });
+    const drawKpis = () => {
+      const gr = groups.find(x => x.idCurso === selected);
+      if (!gr) return;
       const c = gr.attendance ? gr.attendance.counts : null;
-      const pct = c ? Parts.pct(c) : null;
-      const faltas = h("span", { class: "px-2 rounded", text: c ? c.falta : "—" });
-      if (c) Parts.applyFaltas(faltas, c.falta);
-      const active = gr.idCurso === selected;
-      return h("div", { class: `col-12 ${groups.length > 1 ? "col-md-6" : ""}` },
-        h("button", {
-          type: "button", class: `group-card w-100 text-start ${active ? "active" : ""}`, "aria-pressed": String(active),
-          onclick: () => { selected = gr.idCurso; drawCards(); drawDetail(); }
-        },
-          h("div", { class: "d-flex justify-content-between align-items-start gap-2" },
-            h("div", {}, h("div", { class: "fw-semibold", text: gr.label }), h("div", { class: "small text-body-secondary", text: gr.ciclo })),
-            active ? h("span", { class: "badge text-bg-dark", text: "viendo" }) : null),
-          h("div", { class: "group-stats" },
-            h("div", {}, h("b", { class: gr.final !== null && gr.final < CONFIG.RISK_THRESHOLD ? "text-danger" : "", text: Fmt.grade(gr.final) }), h("small", { text: "promedio" })),
-            h("div", {}, h("b", { text: pct === null ? "—" : `${pct}%` }), h("small", { text: "asistencia" })),
-            h("div", {}, h("b", {}, faltas), h("small", { text: "faltas" })),
-            h("div", {}, h("b", { text: c ? c.justificante : "—" }), h("small", { text: "justif." })))));
-    }));
+      const stu = {
+        cuenta: p.cuenta, nombre: p.nombres[0] || "", counts: c,
+        statuses: gr.attendance ? gr.attendance.dates.map(d => d.status) : [],
+        final: gr.final, items: gr.items || {}, notas: []
+      };
+      const rk = Parts.risk(stu);
+      const sug = Psi.suggest(stu, { tareas: "none", extra: false, dejoN: 3, components: gr.components });
+      const hasData = (gr.final !== null && gr.final !== undefined) || rk.pct !== null;
+      const [label, tone, ico] = rk.level === "alto" ? ["En riesgo", "bad", "exclamation-octagon-fill"]
+        : rk.level === "medio" ? ["Atención", "warn", "exclamation-triangle-fill"]
+        : hasData ? ["Va bien", "ok", "check-circle-fill"] : ["Sin datos aún", "", "dash-circle"];
+      verdictBox.replaceChildren(...kids(
+        h("span", { class: `pf-pill ${tone ? `is-${tone}` : ""}` }, icon(ico, "me-1"), label),
+        rk.reasons.length ? h("span", { class: "small", text: rk.reasons.join(" · ") }) : null,
+        sug.s ? h("span", { class: "small text-body-secondary", text: `PSI: ${sug.s}${sug.r !== "0" ? ` · riesgo ${Psi.RIESGO[sug.r][0].toLowerCase()}` : ""}` }) : null));
+
+      const final = gr.final === undefined ? null : gr.final;
+      const base = gr.components.filter(x => !isExtraCreditComponent(x));
+      const graded = base.filter(x => gr.items[x.id] && gr.items[x.id].score10 !== null && gr.items[x.id].score10 !== undefined);
+      const sum = list => list.reduce((total, x) => total + x.ponderacion, 0);
+      const covered = sum(base) ? Math.round(sum(graded) / sum(base) * 100) : null;
+      const limit = CONFIG.FALTAS_UMBRAL;
+      const gradeTone = final === null ? "" : final < CONFIG.RISK_THRESHOLD ? "bad" : final < 7 ? "warn" : "ok";
+      const attTone = rk.pct === null ? "" : rk.pct < 80 ? "warn" : "ok";
+      const missTone = !c ? "" : c.falta > limit ? "bad" : c.falta === limit ? "warn" : "ok";
+      kpis.replaceChildren(
+        tile("Promedio", "mortarboard", Fmt.grade(final), final === null ? "" : "/10",
+          final === null ? "Sin calificaciones" : gr.siae !== null && gr.siae !== undefined && gr.siae !== "" ? `SIAE: ${gr.siae}` : `Mínimo ${CONFIG.RISK_THRESHOLD}`,
+          gradeTone, meter(final === null ? 0 : final * 10, gradeTone, CONFIG.RISK_THRESHOLD * 10)),
+        tile("Asistencia", "calendar-check", rk.pct === null ? "—" : String(rk.pct), rk.pct === null ? "" : "%",
+          c ? `${c.asistencia} de ${c.asistencia + c.falta} clases` : "Sin registros", attTone, meter(rk.pct, attTone, 80)),
+        tile("Faltas", "calendar-x", c ? String(c.falta) : "—", "",
+          c ? `Límite ${limit} · ${c.justificante} justificada(s)` : "Sin registros", missTone, meter(c ? c.falta / (limit + 1) * 100 : 0, missTone)),
+        tile("Evaluado", "clipboard-check", covered === null ? "—" : String(covered), covered === null ? "" : "%",
+          base.length ? `${graded.length} de ${base.length} componentes` : "Sin ponderaciones", "", meter(covered)));
+    };
+
+    // ---------- Calendario de asistencia: un cuadro por clase, agrupado por mes ----------
+    const calendar = (gr, onMark) => {
+      const editor = h("div", { "aria-live": "polite" });
+      const box = h("div", { class: "pf-months" });
+      const months = new Map();
+      gr.attendance.dates.forEach(d => {
+        const key = d.key.slice(0, 7);
+        if (!months.has(key)) months.set(key, []);
+        months.get(key).push(d);
+      });
+      const close = () => { editor.replaceChildren(); box.querySelectorAll(".asking").forEach(x => x.classList.remove("asking")); };
+      const day = d => {
+        const btn = h("button", { type: "button" });
+        const paint = () => {
+          const info = Parts.statusInfo(d.status);
+          btn.className = `pf-day ${info.cls}`;
+          btn.title = `${d.label} · ${info.label}`;
+          btn.setAttribute("aria-label", `${d.label}: ${info.label}. Cambiar`);
+          btn.replaceChildren(h("small", { text: String(Number(d.key.slice(8, 10))) }), h("b", { text: info.sym || "–" }));
+        };
+        const go = async status => {
+          close();
+          btn.disabled = true;
+          try { await onMark(d.key, status, btn); }
+          finally { btn.disabled = false; }
+        };
+        btn.addEventListener("click", () => {
+          close();
+          btn.classList.add("asking");
+          const current = Fmt.normalize(d.status);
+          editor.replaceChildren(h("div", { class: "pf-editor", role: "group", "aria-label": `Asistencia del ${d.label}` }, kids(
+            h("b", { class: "small", text: d.label }),
+            ...MARKS.map(o => h("button", { type: "button", class: `btn btn-sm btn-${current === Fmt.normalize(o.v) ? "" : "outline-"}${o.cls}`, onclick: () => go(o.v) }, `${o.k} ${o.v}`)),
+            current ? h("button", { type: "button", class: "btn btn-sm btn-outline-secondary", onclick: () => go("") }, "Quitar marca") : null,
+            h("button", { type: "button", class: "btn btn-sm btn-link", onclick: () => { close(); btn.focus(); } }, "Cancelar"))));
+          editor.querySelector("button").focus();
+        });
+        paint();
+        return btn;
+      };
+      months.forEach((list, key) => {
+        const [y, m] = key.split("-").map(Number);
+        box.append(h("div", { class: "pf-month" },
+          h("span", { text: new Date(y, m - 1, 1).toLocaleDateString("es-MX", { month: "short" }).replace(".", "") }),
+          h("div", { class: "pf-days" }, list.map(day))));
+      });
+      return h("div", {}, box, editor);
+    };
 
     // ---------- Detalle del grupo elegido ----------
-    const profileAttendance = h("div", { class: "d-flex align-items-center gap-2 flex-wrap" });
+    const main = h("div", { class: "pf-col" });
+    const projectsBox = h("div");
+    const MARKS = [
+      { v: "Asistencia", k: "✓", cls: "success" },
+      { v: "Falta", k: "✗", cls: "danger" },
+      { v: "Justificante", k: "J", cls: "info" }
+    ];
     const drawDetail = () => {
-      UI.disposePopovers(detail);
+      UI.disposePopovers(main);
       const gr = groups.find(x => x.idCurso === selected);
-      if (!gr) { detail.replaceChildren(); return; }
+      if (!gr) return;
+      drawKpis();
 
       // Pasar asistencia desde la ficha: fecha + marca (crea la columna si es nueva)
       const pad2 = v => String(v).padStart(2, "0");
       const nowD = new Date();
       const todayKey = `${nowD.getFullYear()}-${pad2(nowD.getMonth() + 1)}-${pad2(nowD.getDate())}`;
       const markDate = h("input", { type: "date", class: "form-control form-control-sm w-auto", value: todayKey, max: todayKey, "aria-label": "Fecha para pasar asistencia" });
-      const markOpts = [
-        { v: "Asistencia", k: "✓", cls: "success", label: "Asistencia" },
-        { v: "Falta", k: "✗", cls: "danger", label: "Falta" },
-        { v: "Justificante", k: "J", cls: "info", label: "Justificante" }
-      ];
       const saveMark = async (dateKey, status, btn) => {
         if (!dateKey) return UI.toast("warning", "Elige una fecha.");
         if (dateKey > todayKey) return UI.toast("warning", "No se puede pasar lista de una fecha futura.");
         try {
           const r = await UI.busy(btn, () => Api.call("saveRollCall", { idCurso: gr.idCurso, date: dateKey, marks: [{ cuenta: p.cuenta, status }] }, "admin"));
           const hadAtt = !!gr.attendance;
-          const isNew = hadAtt && !gr.attendance.dates.some(d => d.key === dateKey);
           Admin.applyRollMark(gr.idCurso, p.cuenta, dateKey, status, gr.attendance);
           UI.toast("success", `${dateKey}: ${Parts.statusInfo(status).label}. ${r.message}`);
           if (!hadAtt) Admin.openProfile(p.cuenta);
-          else { drawCards(); if (isNew) drawDetail(); }
+          else drawDetail();
         } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
       };
-      const gradesTable = gr.components.length
-        ? h("table", { class: "table table-sm table-cch mb-0" },
-            h("thead", {}, h("tr", {}, h("th", { class: "text-start", text: "Componente" }), h("th", { text: "Peso" }), h("th", { text: "Calif." }))),
-            h("tbody", {}, gr.components.map(cp => h("tr", {},
-              h("td", { class: "text-start", text: cp.nombre }), h("td", { class: "text-body-secondary", text: isExtraCreditComponent(cp) ? "Puntos sobre final" : `${Fmt.num(cp.ponderacion)}%` }),
-              h("td", {}, Parts.gradeWithBonus(gr.items[cp.id], cp)))),
-              h("tr", { class: "fw-bold" }, h("td", { class: "text-start", text: "Promedio actual" }), h("td", {}), h("td", { text: Fmt.grade(gr.final) }))))
+      const gradesList = gr.components.length
+        ? h("div", { class: "pf-grades" }, gr.components.map(cp => {
+            const item = gr.items[cp.id];
+            const score = item && item.score10 !== undefined ? item.score10 : null;
+            return h("div", { class: "pf-grade" },
+              h("div", { class: "pf-grade-name" }, h("span", { text: cp.nombre }),
+                h("small", { text: isExtraCreditComponent(cp) ? "puntos sobre final" : `vale ${Fmt.num(cp.ponderacion)}%` })),
+              meter(score === null ? 0 : score * 10, score !== null && score < CONFIG.RISK_THRESHOLD ? "bad" : ""),
+              h("div", { class: "pf-grade-value" }, Parts.gradeWithBonus(item, cp)));
+          }))
         : h("p", { class: "small text-body-secondary mb-0", text: "Sin ponderaciones." });
 
       const projects = gr.projects.length ? gr.projects.map(pj => {
@@ -5054,50 +5302,19 @@ const Admin = {
           if (Admin.group && Admin.group.group.id === gr.idCurso) Admin.loadGroup();
         } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
       });
-      // Resumen de atención del grupo elegido (mismos umbrales que PSI).
-      const stu = {
-        cuenta: p.cuenta, nombre: p.nombres[0] || "",
-        counts: gr.attendance ? gr.attendance.counts : null,
-        statuses: gr.attendance ? gr.attendance.dates.map(d => d.status) : [],
-        final: gr.final, items: gr.items || {}, notas: []
-      };
-      const rk = Parts.risk(stu);
-      const sug = Psi.suggest(stu, { tareas: "none", extra: false, dejoN: 3, components: gr.components });
-      const verdict = rk.level === "alto" ? ["En riesgo", "alert-danger"] : rk.level === "medio" ? ["Atención", "alert-warning"] : ["Sin riesgo aparente", "alert-success"];
-      const attention = h("div", { class: `alert attention-strip ${verdict[1]} d-flex flex-wrap align-items-center gap-2 py-2 px-3 mb-2 small` },
-        h("span", { class: "fw-bold" }, icon("exclamation-triangle", "me-1"), verdict[0]),
-        rk.reasons.length ? h("span", { text: rk.reasons.join(" · ") }) : null,
-        h("span", { class: "text-body-secondary", text: `Promedio ${Fmt.grade(gr.final)} · ${rk.pct === null ? "—" : `${rk.pct}%`} asistencia · ${gr.attendance && gr.attendance.counts ? gr.attendance.counts.falta : "—"} faltas` }),
-        sug.s ? h("span", { class: "ms-auto badge text-bg-dark", text: `PSI: ${sug.s}${sug.r !== "0" ? ` · riesgo ${Psi.RIESGO[sug.r][0].toLowerCase()}` : ""}` }) : null);
-      profileAttendance.replaceChildren(
-        h("div", { class: "d-flex align-items-center gap-2" },
-          h("span", { class: "small fw-semibold text-body-secondary", text: "Fecha" }),
-          markDate),
-        ...markOpts.map(o => h("button", {
-          type: "button",
-          class: `btn btn-sm btn-outline-${o.cls}`,
-          title: o.label,
-          "aria-label": o.label,
-          onclick: e => saveMark(markDate.value, o.v, e.currentTarget)
-        }, o.k)));
-      detail.replaceChildren(
-        attention,
-        h("div", { class: "d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2" },
-          h("div", { class: "fw-semibold me-auto" }, icon("journal-text", "me-1"), gr.label), statusSel, remove),
+      main.replaceChildren(
         section("Asistencia", "calendar-check",
-          gr.attendance && gr.attendance.dates.length ? [
-            Parts.attendanceStrip(p.cuenta, gr.attendance.dates, gr.attendance.counts.falta, null, async (d, status) => {
-              const r = await Api.call("saveRollCall", { idCurso: gr.idCurso, date: d.key, marks: [{ cuenta: p.cuenta, status }] }, "admin");
-              Admin.applyRollMark(gr.idCurso, p.cuenta, d.key, status, gr.attendance);
-              drawCards();
-              UI.toast("success", `${d.label}: ${Parts.statusInfo(status).label}. ${r.message}`);
-              return gr.attendance.counts;
-            }),
-            h("div", { class: "small text-body-secondary mt-1" }, icon("hand-index", "me-1"), "Toca una fecha para cambiar su marca (✓ ✗ J). Para justificar una falta, elige J.")
-          ] : h("p", { class: "small text-body-secondary mb-0", text: "Sin registros en este grupo." })),
-        h("div", { class: "row g-3" },
-          h("div", { class: "col-12 col-lg-6" }, section("Ponderación y calificaciones", "bar-chart", gradesTable)),
-          h("div", { class: "col-12 col-lg-6" }, section("Proyectos", "people", ...projects))));
+          h("div", { class: "pf-mark" }, markDate,
+            MARKS.map(o => h("button", {
+              type: "button", class: `btn btn-sm btn-outline-${o.cls}`, title: o.v, "aria-label": `Marcar ${o.v}`,
+              onclick: e => saveMark(markDate.value, o.v, e.currentTarget)
+            }, o.k))),
+          gr.attendance && gr.attendance.dates.length
+            ? [calendar(gr, saveMark), h("div", { class: "small text-body-secondary mt-2", text: "Toca un día para cambiar su marca." })]
+            : h("p", { class: "small text-body-secondary mb-0", text: "Sin registros en este grupo." })),
+        section("Calificaciones", "bar-chart", gradesList),
+        h("div", { class: "pf-manage" }, h("label", { class: "small text-body-secondary d-flex align-items-center gap-2" }, "Estatus en el grupo", statusSel), remove));
+      projectsBox.replaceChildren(section(`Proyectos (${gr.projects.length})`, "people", ...projects));
     };
 
     // ---------- Comentarios ----------
@@ -5119,7 +5336,7 @@ const Admin = {
     const course = h("select", { class: "form-select form-select-sm", "aria-label": "Grupo del comentario" },
       h("option", { value: "", text: "General" }),
       p.enrollments.filter(e => e.idCurso).map(e => h("option", { value: e.idCurso, selected: e.idCurso === selected, text: `${e.curso} ${e.grupo} (${e.ciclo})` })));
-    const add = h("button", { class: "btn btn-sm btn-primary", type: "button" }, icon("plus-lg", "me-1"), "Agregar");
+    const add = h("button", { class: "btn btn-sm btn-primary text-nowrap", type: "button" }, icon("plus-lg", "me-1"), "Agregar");
     add.addEventListener("click", async () => {
       try {
         const r = await UI.busy(add, () => Api.call("addComment", { cuenta: p.cuenta, idCurso: course.value, texto: text.value }, "admin"));
@@ -5141,39 +5358,35 @@ const Admin = {
           x.comentarios ? h("div", { class: "mt-1", text: x.comentarios }) : null)))
       : null;
 
-    drawCards();
+    drawTabs();
     drawDetail();
 
-    body.replaceChildren(...kids(
-      h("div", { class: "d-flex flex-wrap align-items-center gap-2 mb-3" },
+    const chips = kids(
+      ...p.enrollments.filter(e => !groups.some(gr => gr.idCurso === e.idCurso)).map(e => h("span", { class: "badge rel-same", title: `Ciclo ${e.ciclo || "sin ciclo"}`, text: `${e.grupo || e.curso} · ${e.ciclo || "s/c"}` })),
+      p.history && p.history.length ? h("span", { class: "badge rel-prev" }, icon("clock-history"), ` ${p.history.length} registro(s) de ciclos anteriores`) : null,
+      p.nombres.length > 1 ? h("span", { class: "badge text-bg-warning", text: "nombres distintos" }) : null);
+
+    const side = p.partial
+      ? h("div", { class: "pf-col" }, projectsBox, h("div", { class: "loading" }, h("span", { class: "spinner-border spinner-border-sm me-2" }), "Cargando comentarios, actividades y otros grupos…"))
+      : h("div", { class: "pf-col" },
+          section(`Comentarios (${p.comments.length})`, "chat-left-text",
+            text, h("div", { class: "d-flex gap-2 mt-2 mb-3" }, course, add),
+            h("div", { class: "pf-comments" }, commentsBox)),
+          projectsBox,
+          collapsible(`Extracurriculares (${p.evidences.length})`, "trophy", false, ...evidences),
+          history);
+
+    body.replaceChildren(h("div", { class: "pf" }, kids(
+      h("header", { class: "pf-head" },
         h("div", { class: "profile-avatar", "aria-hidden": "true", text: (p.nombres[0] || "?").trim().charAt(0) }),
-        h("div", { class: "me-auto" },
+        h("div", { class: "pf-id" },
           h("div", { class: "fs-5 fw-semibold lh-sm", text: p.nombres.join(" / ") || "(sin nombre)" }),
-          h("div", { class: "small text-body-secondary" }, h("span", { class: "mono", text: p.cuenta }), ` · ${p.partial ? "cargando el resto…" : p.correos.join(", ") || "sin correo"}`)),
-        p.enrollments.length
-          ? h("div", { class: "profile-enrollments d-flex flex-wrap align-items-center gap-2" },
-              p.enrollments.map((e, i) => h("span", {
-                class: `badge ${i % 3 === 0 ? "rel-same" : i % 3 === 1 ? "rel-prev" : "text-bg-primary"}`,
-                title: `Ciclo ${e.ciclo || "sin ciclo"}`
-              }, `${e.grupo || e.curso} · ${e.ciclo || "s/c"}`)))
-          : null,
-        profileAttendance,
-        groups.length > 1 ? h("span", { class: "badge rel-same" }, icon("people-fill"), ` ${groups.length} grupos este ciclo`) : null,
-        p.history && p.history.length ? h("span", { class: "badge rel-prev" }, icon("clock-history"), ` ${p.history.length} ciclo(s) antes`) : null,
-        p.nombres.length > 1 ? h("span", { class: "badge text-bg-warning", text: "nombres distintos" }) : null),
-      groups.length ? cardsRow : h("div", { class: "alert alert-light border small", text: "No está en ningún grupo activo." }),
-      detail,
-      p.partial ? h("div", { class: "loading" }, h("span", { class: "spinner-border spinner-border-sm me-2" }), "Cargando comentarios, actividades y otros grupos…") : h("div", { class: "row g-3 mt-1" },
-        h("div", { class: "col-12" }, collapsible(`Comentarios (${p.comments.length})`, "chat-left-text", true,
-          h("div", { class: "row g-2 align-items-end mb-3" },
-            h("div", { class: "col-12 col-md-6" }, text),
-            h("div", { class: "col-12 col-md-2" }, course),
-            h("div", { class: "col-12 col-md-2 text-center" }, add)),
-          commentsBox)),
-        h("div", { class: "col-12 col-lg-6" },
-          collapsible("Extracurriculares", "trophy", false, ...evidences),
-          history))
-    ));
+          h("div", { class: "small text-body-secondary" }, h("span", { class: "mono", text: p.cuenta }), ` · ${p.partial ? "cargando el resto…" : p.correos.join(", ") || "sin correo"}`),
+          chips.length ? h("div", { class: "d-flex flex-wrap gap-1 mt-1" }, chips) : null),
+        groups.length ? verdictBox : null),
+      groups.length > 1 ? groupTabs : null,
+      groups.length ? kpis : h("div", { class: "alert alert-light border small mb-0", text: "No está en ningún grupo activo." }),
+      h("div", { class: "pf-grid" }, kids(groups.length ? main : null, side)))));
   },
 
   /* ---------------- Pestaña: Grupos ---------------- */
@@ -5372,8 +5585,16 @@ const Admin = {
     });
 
     const purge = h("input", { class: "form-check-input", type: "checkbox", id: "bk-purge", checked: true });
-    // Por defecto se conserva el histórico del alumno (inscripciones, comentarios, cursos)
-    const DEFAULT_WHAT = { attendance: true, reports: true, grades: true, students: false, comments: false, tasks: false, courses: false };
+    // Cambio de ciclo: se vacía el trabajo del ciclo y se conserva el histórico del alumno (inscripciones, comentarios, cursos)
+    const DEFAULT_WHAT = { attendance: true, reports: true, grades: true, tasks: true, students: false, comments: false, courses: false };
+    const PART_LABELS = {
+      grades: "Calificaciones, ponderaciones, proyectos, equipos, evidencias y enlaces del grupo",
+      tasks: "Tareas",
+      students: "Alumnos inscritos (histórico)",
+      comments: "Comentarios de alumnos (histórico)",
+      courses: "Cursos (necesarios para ver el histórico)"
+    };
+    info.purgeParts = (info.purgeParts || []).map(pt => Object.assign({}, pt, { label: PART_LABELS[pt.key] || pt.label }));
     const what = {};
     const parts = (info.purgeParts || []).map(pt => {
       what[pt.key] = !!DEFAULT_WHAT[pt.key];
@@ -5386,13 +5607,28 @@ const Admin = {
     const preview = h("div", { class: "small" });
     const selected = () => Object.keys(checks).filter(k => checks[k].checked);
 
+    /** Resultado de revisar el histórico por alumno antes de borrar. */
+    const historyNotice = history => {
+      if (!history) return h("div", { class: "alert alert-warning py-2 small mt-2 mb-0" }, icon("exclamation-triangle", "me-1"),
+        "El servidor aún no revisa el histórico antes de borrar. Actualiza Codigo.gs en Apps Script.");
+      if (history.problems.length) return h("div", { class: "alert alert-danger py-2 small mt-2 mb-0" },
+        h("b", {}, icon("x-octagon", "me-1"), "No se puede borrar todavía: el histórico quedaría incompleto."),
+        h("ul", { class: "mb-1" }, history.problems.map(p => h("li", {}, h("b", { text: p.label }), `: ${p.reason}`))),
+        "Corrígelo y vuelve a intentar, o apaga «Borrar después de respaldar» para guardar solo el ZIP.");
+      const missing = history.noFinal.reduce((sum, x) => sum + x.count, 0);
+      return h("div", { class: `alert ${missing ? "alert-warning" : "alert-success"} py-2 small mt-2 mb-0` },
+        icon(missing ? "exclamation-triangle" : "check-circle", "me-1"),
+        `Histórico listo: ${history.rows} registro(s) de alumnos.`,
+        missing ? h("div", { text: `Quedarán sin calificación final: ${history.noFinal.map(x => `${x.label}, ${x.count}`).join("; ")}.` }) : null);
+    };
+
     const previewBtn = h("button", { class: "btn btn-sm btn-outline-secondary", type: "button" }, icon("eye", "me-1"), "Vista previa");
     previewBtn.addEventListener("click", async () => {
       try {
         const r = await UI.busy(previewBtn, () => Api.call("backupPreview", { cycles: selected() }, "admin"));
         preview.replaceChildren(h("div", { class: "alert alert-light border py-2 mb-0" },
           h("b", { text: `${r.courses} curso(s) · ` }), r.tables.filter(t => t.rows).map(t => `${t.name}: ${t.rows}`).join(" · ") || "sin registros",
-          r.reports.length ? h("div", { text: `Hojas: ${r.reports.join(", ")}` }) : null));
+          r.reports.length ? h("div", { text: `Hojas: ${r.reports.join(", ")}` }) : null), historyNotice(r.history));
       } catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); }
     });
 
@@ -5402,6 +5638,14 @@ const Admin = {
       if (!cycles.length) return UI.toast("warning", "Selecciona al menos un ciclo.");
       let confirm = "";
       if (purge.checked) {
+        let history;
+        try { history = (await UI.busy(backupBtn, () => Api.call("backupPreview", { cycles }, "admin"))).history; }
+        catch (error) { if (error.code !== "AUTH") UI.toast("danger", error.message); return; }
+        if (history && history.problems.length) {
+          preview.replaceChildren(historyNotice(history));
+          preview.scrollIntoView({ block: "center" });
+          return;
+        }
         const ok = await UI.confirmTyped({
           title: "Respaldar y BORRAR",
           word: info.confirmWord,
@@ -5412,7 +5656,8 @@ const Admin = {
               h("div", { text: "Solo si el ZIP queda guardado, se borrará de esos ciclos:" }),
               h("ul", { class: "mb-1" }, info.purgeParts.filter(pt => what[pt.key]).map(pt => h("li", { text: pt.label }))),
               h("div", { text: "Se conserva: " + (info.purgeParts.filter(pt => !what[pt.key]).map(pt => pt.label).join(", ") || "nada") + "." }),
-              h("div", { text: "Siempre se guarda un resumen por alumno en W_Historial." })))
+              h("div", { text: "Siempre se guarda un resumen por alumno en W_Historial." })),
+            historyNotice(history))
         });
         if (!ok) return;
         confirm = info.confirmWord;
@@ -5436,6 +5681,7 @@ const Admin = {
         h("thead", {}, h("tr", {}, ["", "Ciclo", "Cursos", "Inscrip.", "Asistencias", "Reportes"].map(t => h("th", { text: t })))),
         h("tbody", {}, cycleRows))),
       h("div", { class: "form-check form-switch" }, purge, h("label", { class: "form-check-label fw-semibold", for: "bk-purge", text: "Borrar después de respaldar:" })),
+      h("p", { class: "small text-body-secondary mb-1", text: "Ya está marcado lo que conviene vaciar al cambiar de ciclo. Los alumnos se conservan para consultar su registro anterior." }),
       partsBox,
       preview,
       h("div", { class: "d-flex gap-2 justify-content-end mt-2" }, previewBtn, backupBtn)));
